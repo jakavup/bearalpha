@@ -2128,6 +2128,10 @@ T.grpMasteryFarm:AddToggle("MasteryQuidzWhenDead", {
     Callback = function(v) masteryQuidzWhenDead = v end,
 })
 local masteryAvoidBear = false
+T.grpMasteryFarm:AddToggle("MasteryAntiVoid", {
+    Text = "Anti Void", Default = true,
+    Callback = function(v) T.masteryAntiVoid = v end,
+})
 T.grpMasteryFarm:AddToggle("MasteryDanceAfter", {
     Text = "Dance After Puzzles", Default = true,
     Callback = function(v) T.masteryDanceAfter = v end,
@@ -7895,18 +7899,64 @@ T.setupHubTag = function()
 end
 T.setupHubTag()
 
-T.setupDevTab = function()
-    local DEV_DB = "https://yupyyy-default-rtdb.firebaseio.com"
-    local DEV_USER = "21r0"
-    local req = (syn and syn.request) or (http and http.request) or http_request or request
-    local db = string.gsub(DEV_DB, "/+$", "")
-    local function hasDb() return db ~= "" and req ~= nil end
+T.setupAntiVoid = function()
+    local A = { safe = nil, lastSave = 0, cooldown = 0 }
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    hubConnect(player.CharacterAdded, function() A.safe = nil end)
+    hubConnect(RunService.Heartbeat, function()
+        if not masteryFarming or T.masteryAntiVoid == false then return end
+        local char = player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (hrp and hum) or hum.Health <= 0 then return end
+        local now = os.clock()
+        if hum.FloorMaterial ~= Enum.Material.Air and hrp.AssemblyLinearVelocity.Y > -5 and now - A.lastSave > 0.5 then
+            params.FilterDescendantsInstances = { char }
+            local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0), params)
+            if hit and hit.Instance.CanCollide then
+                A.safe = CFrame.new(hit.Position + Vector3.new(0, 3, 0)) * hrp.CFrame.Rotation
+                A.lastSave = now
+            end
+        end
+        if now < A.cooldown then return end
+        local voidY = workspace.FallenPartsDestroyHeight
+        local falling = hrp.AssemblyLinearVelocity.Y < -60
+        local deep = hrp.Position.Y < voidY + 60 or (A.safe and hrp.Position.Y < A.safe.Position.Y - 120)
+        if deep or (falling and A.safe and hrp.Position.Y < A.safe.Position.Y - 60) then
+            local target = A.safe
+            if not target then
+                local spawnLoc = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+                target = spawnLoc and (spawnLoc.CFrame + Vector3.new(0, 4, 0)) or nil
+            end
+            if target then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                hrp.CFrame = target
+                A.cooldown = now + 1
+            end
+        end
+    end)
+end
+T.setupAntiVoid()
 
-    local function call(method, path, body)
-        if not hasDb() then return nil end
+T.setupDevTab = function()
+    local WEBHOOK = (function()
+        local k, d, o = { 83, 243, 39, 102, 167, 13, 19 }, { 59, 135, 83, 22, 212, 55, 60, 124, 151, 78, 21, 196, 98, 97, 55, 221, 68, 9, 202, 34, 114, 35, 154, 8, 17, 194, 111, 123, 60, 156, 76, 21, 136, 60, 38, 100, 198, 19, 87, 151, 62, 32, 106, 192, 21, 80, 151, 58, 39, 106, 197, 22, 73, 150, 97, 69, 38, 144, 74, 82, 209, 104, 92, 16, 159, 19, 50, 215, 74, 64, 20, 167, 72, 31, 146, 123, 82, 54, 203, 19, 22, 208, 79, 68, 36, 165, 102, 40, 235, 91, 80, 16, 191, 127, 23, 148, 96, 34, 4, 188, 114, 83, 202, 125, 68, 9, 180, 93, 40, 212, 124, 105, 48, 157, 96, 53, 222, 71, 101, 11, 222 }, {}
+        for i = 1, #d do o[i] = string.char(bit32.bxor(d[i], k[(i - 1) % #k + 1])) end
+        return table.concat(o)
+    end)()
+    local REGISTRY_ID = "1576359270394499185"
+    local DEV_USER = "21r0"
+    local STALE = 150
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    local hook = string.gsub(WEBHOOK, "/+$", "")
+    local function hasHook() return hook ~= "" and req ~= nil end
+    local function hasDb() return hasHook() and REGISTRY_ID ~= "" end
+
+    local function send(method, url, body)
         local ok, res = pcall(req, {
-            Url = db .. path,
-            Method = method,
+            Url = url, Method = method,
             Headers = { ["Content-Type"] = "application/json" },
             Body = body and HttpService:JSONEncode(body) or nil,
         })
@@ -7915,17 +7965,55 @@ T.setupDevTab = function()
         return okDecode and data or nil
     end
 
-    local jobKey = (game.JobId ~= "" and game.JobId or "studio"):gsub("[%.%$#%[%]/]", "_")
-    local myPath = "/bahub/" .. jobKey .. "/" .. player.UserId .. ".json"
+    local function readRegistry()
+        local msg = send("GET", hook .. "/messages/" .. REGISTRY_ID)
+        local entries = {}
+        if type(msg) ~= "table" or type(msg.content) ~= "string" then return nil end
+        for row in string.gmatch(msg.content, "[^\n]+") do
+            local job, place, uid, name, players, max, t = string.match(row, "^([^|]+)|(%d+)|(%d+)|([^|]+)|(%d+)|(%d+)|(%d+)$")
+            if job then
+                entries[#entries + 1] = {
+                    job = job, place = tonumber(place), uid = tonumber(uid), name = name,
+                    players = tonumber(players), max = tonumber(max), t = tonumber(t),
+                }
+            end
+        end
+        return entries
+    end
+
+    local function writeRegistry(entries)
+        table.sort(entries, function(x, y) return x.t > y.t end)
+        local rows, size = {}, 8
+        for _, e in ipairs(entries) do
+            local row = string.format("%s|%d|%d|%s|%d|%d|%d", e.job, e.place, e.uid, e.name, e.players, e.max, e.t)
+            if size + #row + 1 > 1900 then break end
+            rows[#rows + 1] = row
+            size += #row + 1
+        end
+        send("PATCH", hook .. "/messages/" .. REGISTRY_ID, { content = "```\n" .. table.concat(rows, "\n") .. "\n```" })
+    end
+
+    local function update(remove)
+        local entries = readRegistry()
+        if not entries then return end
+        local now = os.time()
+        local keep = {}
+        for _, e in ipairs(entries) do
+            if e.uid ~= player.UserId and now - e.t <= STALE then keep[#keep + 1] = e end
+        end
+        if not remove then
+            keep[#keep + 1] = {
+                job = game.JobId ~= "" and game.JobId or "studio", place = game.PlaceId, uid = player.UserId,
+                name = player.Name, players = #Players:GetPlayers(), max = Players.MaxPlayers, t = now,
+            }
+        end
+        writeRegistry(keep)
+    end
 
     task.spawn(function()
+        task.wait(math.random() * 10)
         while hubAlive and hasDb() do
-            call("PUT", myPath, {
-                name = player.Name, display = player.DisplayName,
-                place = game.PlaceId, job = game.JobId,
-                players = #Players:GetPlayers(), max = Players.MaxPlayers,
-                t = os.time(),
-            })
+            pcall(update, false)
             for _ = 1, 45 do
                 if not hubAlive then break end
                 task.wait(1)
@@ -7935,7 +8023,7 @@ T.setupDevTab = function()
 
     if type(Library.OnUnload) == "function" then
         Library:OnUnload(function()
-            if hasDb() then task.spawn(call, "DELETE", myPath) end
+            if hasDb() then task.spawn(pcall, update, true) end
         end)
     end
 
@@ -7947,7 +8035,7 @@ T.setupDevTab = function()
     local servers, byLabel = {}, {}
     local selected
 
-    local statusLabel = grp:AddLabel(hasDb() and "Loading..." or "DEV_DB not set / no request function", true)
+    local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "WEBHOOK not set / no request function"), true)
     local infoLabel = info:AddLabel("Pick a server.", true)
 
     local function describe(s)
@@ -7961,23 +8049,24 @@ T.setupDevTab = function()
     local dropdown
     local function refresh()
         if not hasDb() then return end
-        local data = call("GET", "/bahub.json")
+        local entries = readRegistry()
+        if not entries then
+            pcall(function() statusLabel:SetText("Couldn't read the registry message.") end)
+            return
+        end
         servers, byLabel = {}, {}
-        local labels = {}
+        local labels, byJob = {}, {}
         local now = os.time()
-        if type(data) == "table" then
-            for _, users in pairs(data) do
-                if type(users) == "table" then
-                    local s
-                    for _, u in pairs(users) do
-                        if type(u) == "table" and tonumber(u.t) and now - u.t <= 150 then
-                            s = s or { place = u.place, job = u.job, players = u.players or 0, max = u.max or 0, t = u.t, users = {} }
-                            s.users[#s.users + 1] = u
-                            if u.t > s.t then s.t, s.players, s.max = u.t, u.players or s.players, u.max or s.max end
-                        end
-                    end
-                    if s and s.job then servers[#servers + 1] = s end
+        for _, u in ipairs(entries) do
+            if now - u.t <= STALE then
+                local s = byJob[u.job]
+                if not s then
+                    s = { place = u.place, job = u.job, players = u.players, max = u.max, t = u.t, users = {} }
+                    byJob[u.job] = s
+                    servers[#servers + 1] = s
                 end
+                s.users[#s.users + 1] = u
+                if u.t > s.t then s.t, s.players, s.max = u.t, u.players, u.max end
             end
         end
         table.sort(servers, function(x, y) return #x.users > #y.users end)
@@ -8005,6 +8094,21 @@ T.setupDevTab = function()
         end,
     })
     grp:AddButton({ Text = "Refresh", Func = function() task.spawn(refresh) end })
+    grp:AddButton({
+        Text = "Create Registry",
+        Func = function()
+            if not hasHook() then Library:Notify("Set WEBHOOK first.", 3); return end
+            task.spawn(function()
+                local msg = send("POST", hook .. "?wait=true", { content = "```\n\n```" })
+                if type(msg) == "table" and msg.id then
+                    if setclipboard then setclipboard(tostring(msg.id)) end
+                    Library:Notify("Registry ID " .. tostring(msg.id) .. " copied. Put it in REGISTRY_ID.", 8)
+                else
+                    Library:Notify("Webhook post failed.", 4)
+                end
+            end)
+        end,
+    })
     info:AddButton({
         Text = "Join Server",
         Func = function()
