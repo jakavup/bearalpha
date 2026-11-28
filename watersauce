@@ -329,6 +329,12 @@ do
         choice = "ASCII"
         lib = loadstring(game:HttpGet(libs.ASCII))()
     end
+    local env = (getgenv and getgenv()) or _G
+    local prev = env.BAHubLibrary
+    if prev and prev ~= lib then
+        pcall(function() prev:Unload() end)
+    end
+    env.BAHubLibrary = lib
     Library = lib
     Library.BAUIChoice = choice
 end
@@ -1900,14 +1906,32 @@ local function solveAltar()
 
         local itemModel = item.Parent
         local got = gotCheese(itemModel)
+        if not got then
+            local target = CFrame.new(item.Position + Vector3.new(0, item.Size.Y / 2 + 3, 0)) * hrp.CFrame.Rotation
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            local tw = TweenService:Create(hrp, TweenInfo.new(math.clamp((hrp.Position - target.Position).Magnitude / 80, 0.05, 2), Enum.EasingStyle.Linear),
+                { CFrame = target })
+            tw:Play()
+            tw.Completed:Wait()
+            local t = os.clock()
+            while not got and os.clock() - t < 1 do
+                hrp = root()
+                if not hrp then return end
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.CFrame = target
+                RunService.Heartbeat:Wait()
+                got = gotCheese(itemModel)
+            end
+        end
         for _ = 1, 3 do
             if got then break end
             hrp = root()
-            if not hrp then return end
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.CFrame = CFrame.new(item.Position + Vector3.new(0, item.Size.Y / 2 + 3, 0)) * hrp.CFrame.Rotation
+            if not hrp or not item.Parent then break end
+            pcall(firetouchinterest, hrp, item, 0)
+            task.wait(0.1)
+            pcall(firetouchinterest, hrp, item, 1)
             local t = os.clock()
-            while not got and os.clock() - t < 1.5 do
+            while not got and os.clock() - t < 0.6 do
                 task.wait(0.1)
                 got = gotCheese(itemModel)
             end
@@ -2104,6 +2128,14 @@ T.grpMasteryFarm:AddToggle("MasteryQuidzWhenDead", {
     Callback = function(v) masteryQuidzWhenDead = v end,
 })
 local masteryAvoidBear = false
+T.grpMasteryFarm:AddToggle("MasteryDanceAfter", {
+    Text = "Dance After Puzzles", Default = true,
+    Callback = function(v) T.masteryDanceAfter = v end,
+})
+T.grpMasteryFarm:AddToggle("MasteryResetAfter", {
+    Text = "Reset After All Puzzles", Default = false,
+    Callback = function(v) T.masteryResetAfter = v end,
+})
 T.grpMasteryFarm:AddToggle("MasteryAvoidBear", {
     Text = "TP Away From Bear", Default = false,
     Callback = function(v) masteryAvoidBear = v end,
@@ -5114,7 +5146,19 @@ task.spawn(function()
 
         local name = fresh[1] or later[1]
         if not name then
-            masteryDance()
+            if T.masteryResetAfter and T.masteryDidPuzzle then
+                T.masteryDidPuzzle = false
+                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum.Health = 0 end
+                task.wait(3)
+                continue
+            end
+            if T.masteryDanceAfter ~= false then
+                masteryDance()
+            elseif masteryOwnsDance and currentDanceTrack then
+                stopDance()
+                masteryOwnsDance = false
+            end
             task.wait(3)
             continue
         end
@@ -5129,6 +5173,7 @@ task.spawn(function()
         if ok and masteryFarming then
             masteryFarmed[name] = true
             deferred[name] = nil
+            T.masteryDidPuzzle = true
         elseif masteryFarming then
             deferred[name] = tick()
         end
@@ -5832,6 +5877,13 @@ do
         if not D.on then dropGhost(); return end
         local hrp = root()
         if not hrp then return end
+        if presenceHold > 0 then
+            D.real = nil
+            D.frozen = nil
+            D.history = {}
+            dropGhost()
+            return
+        end
         local cf = hrp.CFrame
         D.real = cf
         local send
@@ -7718,6 +7770,131 @@ T.setupKarambit = function()
 end
 T.setupKarambit()
 
+T.setupHubTag = function()
+    local MARK = { r6 = "rbxassetid://" .. danceIds.r6[1], r15 = "rbxassetid://" .. danceIds.r15[1] }
+    local H = { show = true, track = nil, tags = {} }
+
+    local function broadcast()
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return end
+        if H.track and H.track.IsPlaying then return end
+        local anim = Instance.new("Animation")
+        anim.AnimationId = hum.RigType == Enum.HumanoidRigType.R15 and MARK.r15 or MARK.r6
+        local ok, track = pcall(function()
+            local animator = hum:FindFirstChildOfClass("Animator")
+            return animator and animator:LoadAnimation(anim) or hum:LoadAnimation(anim)
+        end)
+        if not ok or not track then return end
+        track.Looped = true
+        track.Priority = Enum.AnimationPriority.Core
+        track:Play(0, 0.001, 0)
+        track:AdjustSpeed(0)
+        H.track = track
+    end
+
+    local function usesHub(char)
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if not animator then return false end
+        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+            local id = track.Animation and track.Animation.AnimationId
+            if (id == MARK.r6 or id == MARK.r15) and math.abs(track.Speed) < 0.01 then return true end
+        end
+        return false
+    end
+
+    local guiParent = (gethui and gethui()) or game:GetService("CoreGui")
+
+    local function dropTag(p)
+        local g = H.tags[p]
+        if g then pcall(function() g:Destroy() end) end
+        H.tags[p] = nil
+    end
+
+    local function makeTag(p, head)
+        local bb = Instance.new("BillboardGui")
+        bb.Name = HttpService:GenerateGUID(false)
+        bb.Size = UDim2.fromOffset(150, 22)
+        bb.StudsOffset = Vector3.new(0, 3.4, 0)
+        bb.AlwaysOnTop = true
+        bb.LightInfluence = 0
+        bb.MaxDistance = 1000
+        bb.Adornee = head
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.GothamBold
+        label.TextScaled = true
+        local owners = { ["1dji"] = true, ["21r0"] = true, ["vort3xhubontop"] = true }
+        label.Text = owners[string.lower(p.Name)] and "B.A. HUB OWNER" or "B.A. HUB USER"
+        label.TextColor3 = Color3.fromRGB(190, 120, 255)
+        label.TextStrokeTransparency = 0.3
+        label.Parent = bb
+        bb.Parent = guiParent
+        H.tags[p] = bb
+        return bb
+    end
+
+    hubConnect(RunService.Heartbeat, function()
+        if not H.show then return end
+        local hue = (os.clock() * 0.2) % 1
+        for _, bb in pairs(H.tags) do
+            local label = bb:FindFirstChildOfClass("TextLabel")
+            if label then label.TextColor3 = Color3.fromHSV(hue, 0.55, 1) end
+        end
+    end)
+
+    task.spawn(function()
+        while hubAlive do
+            pcall(broadcast)
+            for p in pairs(H.tags) do
+                if not p.Parent or not H.show then dropTag(p) end
+            end
+            if H.show then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= player then
+                        local char = p.Character
+                        local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+                        if head and usesHub(char) then
+                            local bb = H.tags[p]
+                            if not bb or not bb.Parent then bb = makeTag(p, head) end
+                            if bb.Adornee ~= head then bb.Adornee = head end
+                        else
+                            dropTag(p)
+                        end
+                    end
+                end
+            end
+            task.wait(1)
+        end
+    end)
+
+    hubConnect(player.CharacterAdded, function()
+        H.track = nil
+    end)
+    hubConnect(Players.PlayerRemoving, dropTag)
+
+    T.grpESP:AddToggle("HubUserESP", {
+        Text = "Show B.A. Hub Users", Default = true,
+        Callback = function(v)
+            H.show = v
+            if not v then
+                for p in pairs(H.tags) do dropTag(p) end
+            end
+        end,
+    })
+
+    if type(Library.OnUnload) == "function" then
+        Library:OnUnload(function()
+            H.show = false
+            for p in pairs(H.tags) do dropTag(p) end
+            if H.track then pcall(function() H.track:Stop(0) end) end
+        end)
+    end
+end
+T.setupHubTag()
+
 local function setupEffects()
     local vibeTick, vibeCleanup
     local E = {
@@ -7988,7 +8165,7 @@ local function setupInvisible()
         "shroombaloombie", "baconkingenjoyer", "emaiilook", "mystman12", "ultralair2", "matuepeachu",
         "bigfatmeanstinkyface", "gremlairbin", "grainmillz", "rombthebuilderalt", "haerix",
         "baconthedemon_alt", "eggscrutiatingiy", "theodore3474",
-        "anthon_xyz", "anthonbloxx", "bloxercomedy", "21r0", "dustyanimates", "elementfire03",
+        "anthon_xyz", "anthonbloxx", "bloxercomedy", "dustyanimates", "elementfire03",
         "excrement1941", "gabiepw", "glebas_01", "hugman_76", "lavernt", "quoger", "rrainydayz",
         "sometetrisguy", "takumimo", "theonlyholycheese", "mellowinmay", "mn3sia", "pipotgz", "romafazio",
     }
