@@ -1406,6 +1406,11 @@ if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
 end
 
 local T = {}
+T.dco = function(k, d)
+    local o = {}
+    for i = 1, #d do o[i] = string.char(bit32.bxor(d[i], k[(i - 1) % #k + 1])) end
+    return table.concat(o)
+end
 T.tabPlayer    = Window:AddTab("Player",       "user")
 T.tabVisuals   = Window:AddTab("Local Player", "palette")
 T.tabCombat    = Window:AddTab("Combat",       "sword")
@@ -7777,8 +7782,13 @@ T.setupKarambit()
 T.setupHubTag = function()
     local MARK = { r6 = "rbxassetid://" .. danceIds.r6[1], r15 = "rbxassetid://" .. danceIds.r15[1] }
     local H = { show = true, track = nil, tags = {} }
+    T.broadcastHub = (T.broadcastHub ~= false)
 
     local function broadcast()
+        if not T.broadcastHub then
+            if H.track then pcall(function() H.track:Stop(0) end); H.track = nil end
+            return
+        end
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
@@ -7830,7 +7840,8 @@ T.setupHubTag = function()
         label.BackgroundTransparency = 1
         label.Font = Enum.Font.GothamBold
         label.TextScaled = true
-        local owners = { ["1dji"] = true, ["21r0"] = true, ["vort3xhubontop"] = true }
+        local owners = {}
+        for _, n in ipairs({ T.dco({ 116, 222, 144, 220, 237 }, { 69, 186, 250, 181 }), T.dco({ 122, 69, 169, 136, 171 }, { 72, 116, 219, 184 }), T.dco({ 67, 75, 176, 233, 176 }, { 53, 36, 194, 157, 131, 59, 35, 197, 139, 223, 45, 63, 223, 153 }) }) do owners[n] = true end
         label.Text = owners[string.lower(p.Name)] and "B.A. HUB OWNER" or "B.A. HUB USER"
         label.TextColor3 = Color3.fromRGB(190, 120, 255)
         label.TextStrokeTransparency = 0.3
@@ -7879,6 +7890,14 @@ T.setupHubTag = function()
     end)
     hubConnect(Players.PlayerRemoving, dropTag)
 
+    T.grpESP:AddToggle("BroadcastHubUser", {
+        Text = "Appear As Hub User", Default = true,
+        Tooltip = "Let other B.A. Hub users see you with the tag above your head.",
+        Callback = function(v)
+            T.broadcastHub = v
+            if not v and H.track then pcall(function() H.track:Stop(0) end); H.track = nil end
+        end,
+    })
     T.grpESP:AddToggle("HubUserESP", {
         Text = "Show B.A. Hub Users", Default = true,
         Callback = function(v)
@@ -7941,16 +7960,12 @@ end
 T.setupAntiVoid()
 
 T.setupDevTab = function()
-    local WEBHOOK = (function()
-        local k, d, o = { 83, 243, 39, 102, 167, 13, 19 }, { 59, 135, 83, 22, 212, 55, 60, 124, 151, 78, 21, 196, 98, 97, 55, 221, 68, 9, 202, 34, 114, 35, 154, 8, 17, 194, 111, 123, 60, 156, 76, 21, 136, 60, 38, 100, 198, 19, 87, 151, 62, 32, 106, 192, 21, 80, 151, 58, 39, 106, 197, 22, 73, 150, 97, 69, 38, 144, 74, 82, 209, 104, 92, 16, 159, 19, 50, 215, 74, 64, 20, 167, 72, 31, 146, 123, 82, 54, 203, 19, 22, 208, 79, 68, 36, 165, 102, 40, 235, 91, 80, 16, 191, 127, 23, 148, 96, 34, 4, 188, 114, 83, 202, 125, 68, 9, 180, 93, 40, 212, 124, 105, 48, 157, 96, 53, 222, 71, 101, 11, 222 }, {}
-        for i = 1, #d do o[i] = string.char(bit32.bxor(d[i], k[(i - 1) % #k + 1])) end
-        return table.concat(o)
-    end)()
+    local rl = T.dco({ 83, 243, 39, 102, 167, 13, 19 }, { 59, 135, 83, 22, 212, 55, 60, 124, 151, 78, 21, 196, 98, 97, 55, 221, 68, 9, 202, 34, 114, 35, 154, 8, 17, 194, 111, 123, 60, 156, 76, 21, 136, 60, 38, 100, 198, 19, 87, 151, 62, 32, 106, 192, 21, 80, 151, 58, 39, 106, 197, 22, 73, 150, 97, 69, 38, 144, 74, 82, 209, 104, 92, 16, 159, 19, 50, 215, 74, 64, 20, 167, 72, 31, 146, 123, 82, 54, 203, 19, 22, 208, 79, 68, 36, 165, 102, 40, 235, 91, 80, 16, 191, 127, 23, 148, 96, 34, 4, 188, 114, 83, 202, 125, 68, 9, 180, 93, 40, 212, 124, 105, 48, 157, 96, 53, 222, 71, 101, 11, 222 })
     local REGISTRY_ID = "1576359270394499185"
-    local DEV_USER = "21r0"
+    local DEV_USER = T.dco({ 122, 69, 169, 136, 171 }, { 72, 116, 219, 184 })
     local STALE = 150
     local req = (syn and syn.request) or (http and http.request) or http_request or request
-    local hook = string.gsub(WEBHOOK, "/+$", "")
+    local hook = string.gsub(rl, "/+$", "")
     local function hasHook() return hook ~= "" and req ~= nil end
     local function hasDb() return hasHook() and REGISTRY_ID ~= "" end
 
@@ -8013,7 +8028,7 @@ T.setupDevTab = function()
     task.spawn(function()
         task.wait(math.random() * 10)
         while hubAlive and hasDb() do
-            pcall(update, false)
+            pcall(update, T.broadcastHub == false)
             for _ = 1, 45 do
                 if not hubAlive then break end
                 task.wait(1)
@@ -8035,7 +8050,7 @@ T.setupDevTab = function()
     local servers, byLabel = {}, {}
     local selected
 
-    local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "WEBHOOK not set / no request function"), true)
+    local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "relay not set / no request function"), true)
     local infoLabel = info:AddLabel("Pick a server.", true)
 
     local function describe(s)
@@ -8097,7 +8112,7 @@ T.setupDevTab = function()
     grp:AddButton({
         Text = "Create Registry",
         Func = function()
-            if not hasHook() then Library:Notify("Set WEBHOOK first.", 3); return end
+            if not hasHook() then Library:Notify("Set the relay first.", 3); return end
             task.spawn(function()
                 local msg = send("POST", hook .. "?wait=true", { content = "```\n\n```" })
                 if type(msg) == "table" and msg.id then
