@@ -7972,17 +7972,22 @@ T.setupDevTab = function()
     local function send(method, url, body)
         local ok, res = pcall(req, {
             Url = url, Method = method,
-            Headers = { ["Content-Type"] = "application/json" },
+            Headers = {
+                ["Content-Type"] = "application/json",
+                ["User-Agent"] = "Mozilla/5.0 BAHub",
+            },
             Body = body and HttpService:JSONEncode(body) or nil,
         })
-        if not ok or not res then return nil end
-        local okDecode, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
-        return okDecode and data or nil
+        if not ok or type(res) ~= "table" then return nil, -1, tostring(res) end
+        local status = res.StatusCode or res.status_code or res.Status or 0
+        local raw = res.Body or res.body or ""
+        local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
+        return okDecode and data or nil, status, raw
     end
 
     local function readRegistry()
         local msg = send("GET", hook .. "/messages/" .. REGISTRY_ID)
-        local entries = {}
+        local entries, cmds = {}, {}
         if type(msg) ~= "table" or type(msg.content) ~= "string" then return nil end
         for row in string.gmatch(msg.content, "[^\n]+") do
             local job, place, uid, name, players, max, t = string.match(row, "^([^|]+)|(%d+)|(%d+)|([^|]+)|(%d+)|(%d+)|(%d+)$")
@@ -7991,14 +7996,26 @@ T.setupDevTab = function()
                     job = job, place = tonumber(place), uid = tonumber(uid), name = name,
                     players = tonumber(players), max = tonumber(max), t = tonumber(t),
                 }
+            else
+                local id, target, action, arg, exp = string.match(row, "^CMD|(%d+)|([^|]+)|([%w_]+)|(.-)|(%d+)$")
+                if id then
+                    cmds[#cmds + 1] = { id = id, target = target, action = action, arg = arg, exp = tonumber(exp) }
+                end
             end
         end
-        return entries
+        return entries, cmds
     end
 
-    local function writeRegistry(entries)
+    local function writeRegistry(entries, cmds)
         table.sort(entries, function(x, y) return x.t > y.t end)
+        local now = os.time()
         local rows, size = {}, 8
+        for _, c in ipairs(cmds or {}) do
+            if c.exp and c.exp > now then
+                rows[#rows + 1] = string.format("CMD|%s|%s|%s|%s|%d", c.id, c.target, c.action, c.arg, c.exp)
+                size += #rows[#rows] + 1
+            end
+        end
         for _, e in ipairs(entries) do
             local row = string.format("%s|%d|%d|%s|%d|%d|%d", e.job, e.place, e.uid, e.name, e.players, e.max, e.t)
             if size + #row + 1 > 1900 then break end
@@ -8009,7 +8026,7 @@ T.setupDevTab = function()
     end
 
     local function update(remove)
-        local entries = readRegistry()
+        local entries, cmds = readRegistry()
         if not entries then return end
         local now = os.time()
         local keep = {}
@@ -8022,7 +8039,7 @@ T.setupDevTab = function()
                 name = player.Name, players = #Players:GetPlayers(), max = Players.MaxPlayers, t = now,
             }
         end
-        writeRegistry(keep)
+        writeRegistry(keep, cmds)
     end
 
     task.spawn(function()
@@ -8042,6 +8059,133 @@ T.setupDevTab = function()
         end)
     end
 
+    local function char() return player.Character end
+    local function hrpOf() local c = char() return c and c:FindFirstChild("HumanoidRootPart") end
+    local function humOf() local c = char() return c and c:FindFirstChildOfClass("Humanoid") end
+
+    local ACTIONS = {
+        notify = function(arg)
+            Library:Notify(arg ~= "" and arg or "hi :)", 6)
+        end,
+        dance = function()
+            if playDance then pcall(playDance) end
+        end,
+        bighead = function()
+            local c = char()
+            local head = c and c:FindFirstChild("Head")
+            if head then
+                local m = head:FindFirstChildOfClass("SpecialMesh")
+                if m then
+                    local orig = m.Scale
+                    m.Scale = Vector3.new(4, 4, 4)
+                    task.delay(8, function() if m and m.Parent then m.Scale = orig end end)
+                end
+            end
+        end,
+        spin = function()
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+            local bind = "DevPrankSpin"
+            local t0 = os.clock()
+            RunService:BindToRenderStep(bind, Enum.RenderPriority.Camera.Value + 6, function()
+                local hrp = hrpOf()
+                if not hrp or os.clock() - t0 > 2.2 then
+                    pcall(function() RunService:UnbindFromRenderStep(bind) end)
+                    return
+                end
+                cam.CFrame = CFrame.new(cam.CFrame.Position) * CFrame.Angles(0, (os.clock() - t0) * 12, 0)
+            end)
+        end,
+        fling = function()
+            local hrp = hrpOf()
+            if hrp then
+                hrp.AssemblyLinearVelocity = Vector3.new(math.random(-1, 1), 1, math.random(-1, 1)).Unit * 90 + Vector3.new(0, 60, 0)
+            end
+        end,
+        freeze = function()
+            local hrp = hrpOf()
+            if not hrp or hrp.Anchored then return end
+            hrp.Anchored = true
+            task.delay(3, function() if hrp and hrp.Parent then hrp.Anchored = false end end)
+        end,
+        sparkles = function()
+            local hrp = hrpOf()
+            if not hrp then return end
+            local p = Instance.new("ParticleEmitter")
+            p.Texture = "rbxassetid://6334690345"
+            p.Lifetime = NumberRange.new(0.6, 1.1)
+            p.Rate = 220
+            p.Speed = NumberRange.new(6, 12)
+            p.SpreadAngle = Vector2.new(180, 180)
+            p.Color = ColorSequence.new(Color3.fromRGB(255, 180, 255), Color3.fromRGB(120, 200, 255))
+            p.Parent = hrp
+            task.delay(2.5, function() if p and p.Parent then p.Enabled = false; task.wait(1.2); p:Destroy() end end)
+        end,
+        respawn = function()
+            local hum = humOf()
+            if hum then hum.Health = 0 end
+        end,
+        toggle = function(arg)
+            local id, val = string.match(arg, "^(.-)=(.+)$")
+            if not id then return end
+            local tgs = Library.Toggles or (getgenv and getgenv().Toggles) or {}
+            local t = tgs[id]
+            if t and t.SetValue then pcall(function() t:SetValue(val == "1" or val == "true") end) end
+        end,
+        option = function(arg)
+            local id, val = string.match(arg, "^(.-)=(.+)$")
+            if not id then return end
+            local opts = Library.Options or (getgenv and getgenv().Options) or {}
+            local o = opts[id]
+            if o and o.SetValue then
+                local num = tonumber(val)
+                pcall(function() o:SetValue(num ~= nil and num or val) end)
+            end
+        end,
+        jumpscare = function(arg)
+            local gui = Instance.new("ScreenGui")
+            gui.IgnoreGuiInset = true
+            gui.DisplayOrder = 9999
+            gui.ResetOnSpawn = false
+            gui.Parent = (gethui and gethui()) or player:FindFirstChildOfClass("PlayerGui") or game:GetService("CoreGui")
+            local f = Instance.new("TextLabel")
+            f.Size = UDim2.fromScale(1, 1)
+            f.BackgroundColor3 = Color3.new(0, 0, 0)
+            f.Text = arg ~= "" and arg or "BOO"
+            f.TextScaled = true
+            f.Font = Enum.Font.GothamBlack
+            f.TextColor3 = Color3.fromRGB(255, 40, 40)
+            f.Parent = gui
+            task.delay(1.4, function() if gui and gui.Parent then gui:Destroy() end end)
+        end,
+    }
+
+    local seenCmd = {}
+    local function execCmds(cmds)
+        if type(cmds) ~= "table" then return end
+        local now = os.time()
+        local me = tostring(player.UserId)
+        for _, c in ipairs(cmds) do
+            if c.exp and c.exp > now and not seenCmd[c.id] and (c.target == "all" or c.target == me) then
+                seenCmd[c.id] = true
+                local fn = ACTIONS[c.action]
+                if fn then pcall(fn, c.arg or "") end
+            end
+        end
+    end
+
+    task.spawn(function()
+        task.wait(math.random() * 6)
+        while hubAlive and hasDb() do
+            local _, cmds = readRegistry()
+            if cmds then execCmds(cmds) end
+            for _ = 1, 12 do
+                if not hubAlive then break end
+                task.wait(1)
+            end
+        end
+    end)
+
     if string.lower(player.Name) ~= DEV_USER then return end
 
     local tab = Window:AddTab("Dev", "code")
@@ -8049,6 +8193,8 @@ T.setupDevTab = function()
     local info = tab:AddRightGroupbox("Server Info")
     local servers, byLabel = {}, {}
     local selected
+    local userTargets = { ["Everyone"] = "all" }
+    local prankTarget
 
     local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "relay not set / no request function"), true)
     local infoLabel = info:AddLabel("Pick a server.", true)
@@ -8091,6 +8237,18 @@ T.setupDevTab = function()
             byLabel[label] = s
         end
         pcall(function() dropdown:SetValues(labels) end)
+        userTargets = { ["Everyone"] = "all" }
+        local tlabels = { "Everyone" }
+        for _, s in ipairs(servers) do
+            for _, u in ipairs(s.users) do
+                if u.uid ~= player.UserId then
+                    local lbl = string.format("%s (%d)", u.name, u.uid)
+                    userTargets[lbl] = tostring(u.uid)
+                    tlabels[#tlabels + 1] = lbl
+                end
+            end
+        end
+        pcall(function() if T.devTargetDrop then T.devTargetDrop:SetValues(tlabels) end end)
         pcall(function() statusLabel:SetText(string.format("%d servers with hub users · %s", #servers, os.date("%H:%M:%S"))) end)
         if selected and not byLabel[selected] then
             selected = nil
@@ -8109,6 +8267,19 @@ T.setupDevTab = function()
         end,
     })
     grp:AddButton({ Text = "Refresh", Func = function() task.spawn(refresh) end })
+    grp:AddButton({
+        Text = "Test Relay",
+        Func = function()
+            task.spawn(function()
+                local data, status, raw = send("GET", hook .. "/messages/" .. REGISTRY_ID)
+                local n = 0
+                if data and type(data.content) == "string" then
+                    for _ in string.gmatch(data.content, "[^\n]+") do n += 1 end
+                end
+                Library:Notify(string.format("GET %s · %d lines · %s", tostring(status), n, string.sub(tostring(raw), 1, 60)), 8)
+            end)
+        end,
+    })
     grp:AddButton({
         Text = "Create Registry",
         Func = function()
@@ -8140,6 +8311,83 @@ T.setupDevTab = function()
             if s and setclipboard then setclipboard(s.job); Library:Notify("Copied.", 2) end
         end,
     })
+
+    local function sendCommand(target, action, arg)
+        if not hasDb() then Library:Notify("Relay not set.", 3); return end
+        arg = string.gsub(tostring(arg or ""), "[|\n`]", " ")
+        task.spawn(function()
+            local entries, cmds = readRegistry()
+            if not entries then Library:Notify("Couldn't read registry.", 3); return end
+            cmds = cmds or {}
+            local now = os.time()
+            local kept = {}
+            for _, c in ipairs(cmds) do
+                if c.exp and c.exp > now then kept[#kept + 1] = c end
+            end
+            kept[#kept + 1] = { id = tostring(now) .. tostring(math.random(100, 999)), target = target, action = action, arg = arg, exp = now + 30 }
+            while #kept > 12 do table.remove(kept, 1) end
+            writeRegistry(entries, kept)
+            Library:Notify("Sent " .. action .. " to " .. (target == "all" and "everyone" or "user") .. ".", 4)
+        end)
+    end
+
+    local prankGrp = tab:AddRightGroupbox("Remote Prank")
+    local prankAction = "notify"
+    local prankMsg = ""
+    T.devTargetDrop = prankGrp:AddDropdown("DevPrankTarget", {
+        Text = "Target", Values = { "Everyone" }, Default = "Everyone", AllowNull = true,
+        Callback = function(v) prankTarget = v end,
+    })
+    prankGrp:AddDropdown("DevPrankAction", {
+        Text = "Action",
+        Values = { "notify", "jumpscare", "dance", "bighead", "spin", "fling", "freeze", "sparkles", "respawn" },
+        Default = "notify",
+        Callback = function(v) prankAction = v end,
+    })
+    prankGrp:AddInput("DevPrankMsg", {
+        Text = "Message (notify / jumpscare)", Default = "", Placeholder = "text to show them",
+        Callback = function(v) prankMsg = v end,
+    })
+    prankGrp:AddButton({
+        Text = "Send Prank",
+        Func = function()
+            local target = prankTarget and userTargets[prankTarget] or "all"
+            sendCommand(target, prankAction or "notify", prankMsg)
+        end,
+    })
+    prankGrp:AddLabel("Pranks are in-game only and wear off on their own.", true)
+
+    local ctrlGrp = tab:AddLeftGroupbox("Remote Control")
+    local ctrlToggleId, ctrlToggleVal = nil, true
+    local function toggleIdList()
+        local ids = {}
+        for id in pairs(Library.Toggles or (getgenv and getgenv().Toggles) or {}) do
+            ids[#ids + 1] = id
+        end
+        table.sort(ids)
+        return ids
+    end
+    local ctrlToggleDrop = ctrlGrp:AddDropdown("DevCtrlToggle", {
+        Text = "Their Toggle", Values = toggleIdList(), Default = nil, AllowNull = true, Searchable = true,
+        Callback = function(v) ctrlToggleId = v end,
+    })
+    ctrlGrp:AddDropdown("DevCtrlValue", {
+        Text = "Set To", Values = { "On", "Off" }, Default = "On",
+        Callback = function(v) ctrlToggleVal = (v == "On") end,
+    })
+    ctrlGrp:AddButton({
+        Text = "Run On Target",
+        Func = function()
+            if not ctrlToggleId then Library:Notify("Pick a toggle.", 3); return end
+            local target = prankTarget and userTargets[prankTarget] or "all"
+            sendCommand(target, "toggle", ctrlToggleId .. "=" .. (ctrlToggleVal and "1" or "0"))
+        end,
+    })
+    ctrlGrp:AddButton({
+        Text = "Refresh Toggle List",
+        Func = function() pcall(function() ctrlToggleDrop:SetValues(toggleIdList()) end) end,
+    })
+    ctrlGrp:AddLabel("Flips one of their hub toggles, same as if they clicked it.", true)
 
     task.spawn(function()
         while hubAlive do
