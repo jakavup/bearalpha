@@ -2410,7 +2410,11 @@ T.grpMisc:AddDropdown("UILibrary", {
             if makefolder and not (isfolder and isfolder("BAHub")) then makefolder("BAHub") end
             writefile("BAHub/ui.txt", choice)
         end)
-        task.defer(function() pcall(function() Library:Unload() end) end)
+        task.defer(function()
+            pcall(function() Library:Unload() end)
+            task.wait(0.5)
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/jakavup/bearalpha/refs/heads/main/watersauce"))()
+        end)
     end,
 })
 T.grpMisc:AddButton({ Text = "Server Hop", Func = function()
