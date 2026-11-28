@@ -7895,6 +7895,146 @@ T.setupHubTag = function()
 end
 T.setupHubTag()
 
+T.setupDevTab = function()
+    local DEV_DB = "https://yupyyy-default-rtdb.firebaseio.com"
+    local DEV_USER = "21r0"
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    local db = string.gsub(DEV_DB, "/+$", "")
+    local function hasDb() return db ~= "" and req ~= nil end
+
+    local function call(method, path, body)
+        if not hasDb() then return nil end
+        local ok, res = pcall(req, {
+            Url = db .. path,
+            Method = method,
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = body and HttpService:JSONEncode(body) or nil,
+        })
+        if not ok or not res then return nil end
+        local okDecode, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+        return okDecode and data or nil
+    end
+
+    local jobKey = (game.JobId ~= "" and game.JobId or "studio"):gsub("[%.%$#%[%]/]", "_")
+    local myPath = "/bahub/" .. jobKey .. "/" .. player.UserId .. ".json"
+
+    task.spawn(function()
+        while hubAlive and hasDb() do
+            call("PUT", myPath, {
+                name = player.Name, display = player.DisplayName,
+                place = game.PlaceId, job = game.JobId,
+                players = #Players:GetPlayers(), max = Players.MaxPlayers,
+                t = os.time(),
+            })
+            for _ = 1, 45 do
+                if not hubAlive then break end
+                task.wait(1)
+            end
+        end
+    end)
+
+    if type(Library.OnUnload) == "function" then
+        Library:OnUnload(function()
+            if hasDb() then task.spawn(call, "DELETE", myPath) end
+        end)
+    end
+
+    if string.lower(player.Name) ~= DEV_USER then return end
+
+    local tab = Window:AddTab("Dev", "code")
+    local grp = tab:AddLeftGroupbox("B.A. Hub Servers")
+    local info = tab:AddRightGroupbox("Server Info")
+    local servers, byLabel = {}, {}
+    local selected
+
+    local statusLabel = grp:AddLabel(hasDb() and "Loading..." or "DEV_DB not set / no request function", true)
+    local infoLabel = info:AddLabel("Pick a server.", true)
+
+    local function describe(s)
+        local names = {}
+        for _, u in ipairs(s.users) do names[#names + 1] = u.name end
+        return string.format("Place: %s\nJob: %s\nPlayers: %d/%d\nHub users (%d): %s\nLast seen: %ds ago%s",
+            tostring(s.place), s.job, s.players, s.max, #s.users, table.concat(names, ", "),
+            os.time() - s.t, s.job == game.JobId and "\n(this server)" or "")
+    end
+
+    local dropdown
+    local function refresh()
+        if not hasDb() then return end
+        local data = call("GET", "/bahub.json")
+        servers, byLabel = {}, {}
+        local labels = {}
+        local now = os.time()
+        if type(data) == "table" then
+            for _, users in pairs(data) do
+                if type(users) == "table" then
+                    local s
+                    for _, u in pairs(users) do
+                        if type(u) == "table" and tonumber(u.t) and now - u.t <= 150 then
+                            s = s or { place = u.place, job = u.job, players = u.players or 0, max = u.max or 0, t = u.t, users = {} }
+                            s.users[#s.users + 1] = u
+                            if u.t > s.t then s.t, s.players, s.max = u.t, u.players or s.players, u.max or s.max end
+                        end
+                    end
+                    if s and s.job then servers[#servers + 1] = s end
+                end
+            end
+        end
+        table.sort(servers, function(x, y) return #x.users > #y.users end)
+        for i, s in ipairs(servers) do
+            local label = string.format("%d. %d hub · %d/%d · %s", i, #s.users, s.players, s.max, string.sub(s.job, 1, 8))
+            labels[#labels + 1] = label
+            byLabel[label] = s
+        end
+        pcall(function() dropdown:SetValues(labels) end)
+        pcall(function() statusLabel:SetText(string.format("%d servers with hub users · %s", #servers, os.date("%H:%M:%S"))) end)
+        if selected and not byLabel[selected] then
+            selected = nil
+            pcall(function() infoLabel:SetText("Pick a server.") end)
+        elseif selected then
+            pcall(function() infoLabel:SetText(describe(byLabel[selected])) end)
+        end
+    end
+
+    dropdown = grp:AddDropdown("DevServerList", {
+        Text = "Servers", Values = {}, Default = nil, AllowNull = true,
+        Callback = function(v)
+            selected = v
+            local s = v and byLabel[v]
+            pcall(function() infoLabel:SetText(s and describe(s) or "Pick a server.") end)
+        end,
+    })
+    grp:AddButton({ Text = "Refresh", Func = function() task.spawn(refresh) end })
+    info:AddButton({
+        Text = "Join Server",
+        Func = function()
+            local s = selected and byLabel[selected]
+            if not s then Library:Notify("Pick a server first.", 3); return end
+            if s.job == game.JobId then Library:Notify("You're already in this server.", 3); return end
+            pcall(function() teleportService:TeleportToPlaceInstance(tonumber(s.place) or game.PlaceId, s.job, player) end)
+        end,
+    })
+    info:AddButton({
+        Text = "Copy Job ID",
+        Func = function()
+            local s = selected and byLabel[selected]
+            if s and setclipboard then setclipboard(s.job); Library:Notify("Copied.", 2) end
+        end,
+    })
+
+    task.spawn(function()
+        while hubAlive do
+            pcall(refresh)
+            for _ = 1, 30 do
+                if not hubAlive then break end
+                task.wait(1)
+            end
+        end
+    end)
+end
+T.setupDevTab()
+
+
 local function setupEffects()
     local vibeTick, vibeCleanup
     local E = {
