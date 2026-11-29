@@ -4403,7 +4403,7 @@ hubConnect(RunService.RenderStepped, function(dt)
 
         objects.name.Visible   = showNames
         objects.name.Position  = Vector2.new(x, yTop - 16)
-        objects.name.Text      = p.DisplayName
+        objects.name.Text      = T.shownName and T.shownName(p) or p.DisplayName
         objects.name.Size      = A.text
 
         if showDistances and myHrp then
@@ -5788,6 +5788,39 @@ do
             end
         end,
     })
+
+    T.getIdentity = function()
+        local u = NM.hideOn and NM.alias or ""
+        local d = NM.hideOn and NM.aliasDisplay or ""
+        local a = selfAv.on and selfAv.name or ""
+        return HttpService:UrlEncode(u) .. "," .. HttpService:UrlEncode(d) .. "," .. HttpService:UrlEncode(a)
+    end
+
+    T.applyIdentity = function(p, arg)
+        local u, d, a = string.match(arg, "^([^,]*),([^,]*),([^,]*)$")
+        if not u then return end
+        local function dec(s)
+            return (string.gsub(s, "%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+        end
+        u, d, a = dec(u), dec(d), dec(a)
+        local cfg = (u ~= "" or d ~= "") and { user = u, display = d } or nil
+        NM.others[p.UserId] = cfg
+        refreshNames()
+        if cfg and u ~= "" then
+            resolveId(u, function(id)
+                if NM.others[p.UserId] == cfg then
+                    cfg.aliasId = id
+                    refreshNames()
+                end
+            end)
+        end
+        setAvatar(p, a)
+    end
+
+    T.shownName = function(p)
+        local cfg = NM.others[p.UserId]
+        return cfg and cfg.display ~= "" and cfg.display or p.DisplayName
+    end
 
     local function refreshDropdown()
         pcall(function() otherDropdown:SetValues(otherNames()) end)
@@ -8174,11 +8207,40 @@ T.setupDevTab = function()
         end
     end
 
+    local idState = { arg = ",,", seen = 0 }
+    local function syncIdentity(cmds)
+        if string.lower(player.Name) == DEV_USER then return end
+        local now = os.time()
+        local arg
+        for _, c in ipairs(cmds) do
+            if c.action == "identity" and c.exp > now and #c.arg <= 300 then arg = c.arg end
+        end
+        if arg then
+            idState.seen = now
+        elseif now - idState.seen > STALE then
+            arg = ",,"
+        else
+            arg = idState.arg
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if string.lower(p.Name) == DEV_USER then
+                if (p ~= idState.p and arg ~= ",,") or (p == idState.p and arg ~= idState.arg) then
+                    T.applyIdentity(p, arg)
+                end
+                idState.p = p
+            end
+        end
+        idState.arg = arg
+    end
+
     task.spawn(function()
         task.wait(math.random() * 6)
         while hubAlive and hasDb() do
             local _, cmds = readRegistry()
-            if cmds then execCmds(cmds) end
+            if cmds then
+                execCmds(cmds)
+                pcall(syncIdentity, cmds)
+            end
             for _ = 1, 12 do
                 if not hubAlive then break end
                 task.wait(1)
@@ -8187,6 +8249,27 @@ T.setupDevTab = function()
     end)
 
     if string.lower(player.Name) ~= DEV_USER then return end
+
+    task.spawn(function()
+        local last, lastAt = nil, 0
+        while hubAlive and hasDb() do
+            local arg = T.getIdentity()
+            if #arg <= 300 and (arg ~= last or os.clock() - lastAt > 30) then
+                pcall(function()
+                    local entries, cmds = readRegistry()
+                    if not entries then return end
+                    local kept = {}
+                    for _, c in ipairs(cmds) do
+                        if c.action ~= "identity" then kept[#kept + 1] = c end
+                    end
+                    kept[#kept + 1] = { id = "1", target = "all", action = "identity", arg = arg, exp = os.time() + STALE }
+                    writeRegistry(entries, kept)
+                    last, lastAt = arg, os.clock()
+                end)
+            end
+            task.wait(3)
+        end
+    end)
 
     local tab = Window:AddTab("Dev", "code")
     local grp = tab:AddLeftGroupbox("B.A. Hub Servers")
