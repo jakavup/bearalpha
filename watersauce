@@ -1,4 +1,143 @@
 do
+    local Players = game:GetService("Players")
+    local lp = Players.LocalPlayer
+    while not lp do
+        task.wait()
+        lp = Players.LocalPlayer
+    end
+
+    getgenv = getgenv or function() return _G end
+    request = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+    setclipboard = setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set) or function() end
+    setfpscap = setfpscap or set_fps_cap or (syn and syn.setfpscap)
+
+    local hidden
+    pcall(function() hidden = gethui and gethui() end)
+    if typeof(hidden) ~= "Instance" then
+        pcall(function() hidden = get_hidden_gui and get_hidden_gui() end)
+        if typeof(hidden) ~= "Instance" then
+            local ok, core = pcall(function()
+                local gui = game:GetService("CoreGui")
+                local probe = Instance.new("Folder")
+                probe.Parent = gui
+                probe:Destroy()
+                return gui
+            end)
+            hidden = ok and core or lp:WaitForChild("PlayerGui")
+        end
+        gethui = function() return hidden end
+    end
+
+    fireclickdetector = fireclickdetector or function()
+        error("executor has no fireclickdetector")
+    end
+
+    fireproximityprompt = fireproximityprompt or function(prompt)
+        local hold = prompt.HoldDuration
+        prompt:InputHoldBegin()
+        task.wait(hold + 0.05)
+        prompt:InputHoldEnd()
+    end
+
+    firetouchinterest = firetouchinterest or function(a, b, state)
+        if state ~= 0 and state ~= true then return end
+        local char = lp.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not (hrp and a:IsDescendantOf(char)) then return end
+        local model = b:FindFirstAncestorOfClass("Model")
+        if model and Players:GetPlayerFromCharacter(model) then return end
+        hrp.CFrame = b.CFrame
+        task.wait(0.1)
+    end
+
+    if not (Drawing and Drawing.new) then
+        local layer
+        local function getLayer()
+            if not (layer and layer.Parent) then
+                layer = Instance.new("ScreenGui")
+                layer.IgnoreGuiInset = true
+                layer.ResetOnSpawn = false
+                layer.ZIndexBehavior = Enum.ZIndexBehavior.Global
+                layer.DisplayOrder = 50000
+                layer.Parent = hidden
+            end
+            return layer
+        end
+
+        local function newObject(kind)
+            local props = {
+                Visible = false, ZIndex = 1, Color = Color3.new(1, 1, 1), Transparency = 1,
+                Thickness = 1, From = Vector2.zero, To = Vector2.zero, Position = Vector2.zero,
+                Size = kind == "Text" and 13 or Vector2.zero, Text = "", Center = false,
+                Outline = false, Filled = false,
+            }
+            local inst = Instance.new(kind == "Text" and "TextLabel" or "Frame")
+            inst.BorderSizePixel = 0
+            inst.BackgroundTransparency = 1
+            inst.Visible = false
+            local stroke
+            if kind == "Text" then
+                inst.Font = Enum.Font.Code
+                inst.Size = UDim2.fromOffset(0, 0)
+                inst.AutomaticSize = Enum.AutomaticSize.XY
+            elseif kind == "Line" then
+                inst.AnchorPoint = Vector2.new(0.5, 0.5)
+            else
+                stroke = Instance.new("UIStroke")
+                stroke.Parent = inst
+            end
+            inst.Parent = getLayer()
+
+            local function render()
+                inst.Visible = props.Visible
+                if not props.Visible then return end
+                local clear = 1 - props.Transparency
+                inst.ZIndex = props.ZIndex
+                if kind == "Line" then
+                    local d = props.To - props.From
+                    local mid = (props.From + props.To) / 2
+                    inst.BackgroundColor3 = props.Color
+                    inst.BackgroundTransparency = clear
+                    inst.Size = UDim2.fromOffset(d.Magnitude, props.Thickness)
+                    inst.Position = UDim2.fromOffset(mid.X, mid.Y)
+                    inst.Rotation = math.deg(math.atan2(d.Y, d.X))
+                elseif kind == "Text" then
+                    inst.Text = props.Text
+                    inst.TextSize = props.Size
+                    inst.TextColor3 = props.Color
+                    inst.TextTransparency = clear
+                    inst.TextStrokeTransparency = props.Outline and 0 or 1
+                    inst.AnchorPoint = Vector2.new(props.Center and 0.5 or 0, 0)
+                    inst.Position = UDim2.fromOffset(props.Position.X, props.Position.Y)
+                else
+                    local inset = props.Filled and 0 or props.Thickness / 2
+                    inst.Position = UDim2.fromOffset(props.Position.X + inset, props.Position.Y + inset)
+                    inst.Size = UDim2.fromOffset(props.Size.X - inset * 2, props.Size.Y - inset * 2)
+                    inst.BackgroundColor3 = props.Color
+                    inst.BackgroundTransparency = props.Filled and clear or 1
+                    stroke.Enabled = not props.Filled
+                    stroke.Color = props.Color
+                    stroke.Thickness = props.Thickness
+                    stroke.Transparency = clear
+                end
+            end
+
+            local function remove() inst:Destroy() end
+            return setmetatable({ Remove = remove, Destroy = remove }, {
+                __index = props,
+                __newindex = function(_, k, v)
+                    if props[k] == v then return end
+                    props[k] = v
+                    render()
+                end,
+            })
+        end
+
+        Drawing = { new = newObject }
+    end
+end
+
+do
     local K = 1 / (2 + math.random() * 2)
     local TweenService = game:GetService("TweenService")
     local RunService = game:GetService("RunService")
@@ -411,7 +550,6 @@ local solvingWire = false
 
 local squashingThings = false
 local smokingThings   = false
-local squashPasses = 0
 
 local farmingCandy      = false
 local farmingCandyPull  = false
@@ -1240,6 +1378,7 @@ table.insert(LV.conns, player.CharacterAdded:Connect(LV.bind))
 LV.bind(player.Character)
 if type(Library.OnUnload) == "function" then Library:OnUnload(LV.cleanup) end
 
+local T = {}
 local function solveMemoryGame(shouldAbort)
     local pg = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
     if not pg then return nil end
@@ -1252,7 +1391,7 @@ local function solveMemoryGame(shouldAbort)
     local conns = {}
 
     local function listen(r)
-        if remote then return end
+        if remote == r then return end
         remote = r
         conns[#conns + 1] = r.OnClientEvent:Connect(function(action, data)
             if action == "Code" and type(data) == "table" then
@@ -1266,7 +1405,7 @@ local function solveMemoryGame(shouldAbort)
     end
 
     local function hook(g)
-        if g.Name ~= "MemoryQuestion" or gui then return end
+        if g.Name ~= "MemoryQuestion" or (gui and gui.Parent) then return end
         gui = g
         local ev = g:FindFirstChild("Event")
         if ev and ev:IsA("ObjectValue") and ev.Value and ev.Value:IsA("RemoteEvent") then
@@ -1286,20 +1425,34 @@ local function solveMemoryGame(shouldAbort)
     local existing = pg:FindFirstChild("MemoryQuestion")
     if existing then hook(existing) end
 
+    local valid = T.session()
+    local grabbed, sent, baseDone = false, false, nil
+    local function started()
+        return answer ~= nil or (gui ~= nil and gui ~= existing and gui.Parent ~= nil) or abort() or not valid()
+    end
+
     presenceHold += 1
     pcall(function()
         local mem = workspace:WaitForChild("Map", 10):WaitForChild("Memory", 10)
         local d1 = mem:WaitForChild("Item", 10):WaitForChild("Detect", 10)
-        if not nearPart(d1, 10) then teleportTo(d1) end
-        task.wait(0.5)
         local d2 = mem:WaitForChild("Base", 10):WaitForChild("Detect", 10)
-        if not nearPart(d2, 10) then teleportTo(d2) end
-        task.wait(0.5)
+        local taken = T.watch(d1)
+        baseDone = T.watch(d2)
+        for _ = 1, 4 do
+            if started() then break end
+            if not taken() then
+                T.reach(d1, function() return taken() or started() end, 1.5)
+                task.wait(0.3)
+            end
+            if taken() then grabbed = true end
+            T.reach(d2, started, 1.5)
+            task.wait(0.2)
+        end
     end)
     presenceHold -= 1
 
     local t = tick()
-    while not answer and tick() - t < 20 and not abort() do task.wait(0.1) end
+    while not answer and tick() - t < (gui and 20 or 3) and valid() and not abort() do task.wait(0.1) end
 
     if answer and remote and gui and not aborted then
         local frame = gui:FindFirstChild("Frame")
@@ -1308,7 +1461,7 @@ local function solveMemoryGame(shouldAbort)
         while gui.Parent and not (send and send.Visible) and tick() - t < 10 and not abort() do task.wait(0.05) end
         if gui.Parent and not aborted then
             task.wait(0.1)
-            pcall(function() remote:FireServer("Code", answer) end)
+            sent = pcall(function() remote:FireServer("Code", answer) end)
             if frame then
                 pcall(function()
                     frame.Entry.Visible = false
@@ -1324,7 +1477,42 @@ local function solveMemoryGame(shouldAbort)
     end
 
     for _, c in ipairs(conns) do c:Disconnect() end
-    return answer ~= nil, result, aborted
+
+    local passed = false
+    if sent and result ~= false then
+        local verdict = result
+        if type(verdict) == "table" then
+            for _, key in ipairs({ "Success", "success", "Correct", "correct", "Result" }) do
+                if verdict[key] ~= nil then verdict = verdict[key]; break end
+            end
+        end
+        local text = type(verdict) == "string" and string.lower(verdict) or ""
+        local bad = verdict == false or string.find(text, "incorrect") or string.find(text, "wrong") or string.find(text, "fail")
+        local good = verdict == true or string.find(text, "correct") or string.find(text, "success") or string.find(text, "complete")
+        if not bad then
+            if good then
+                passed = true
+            else
+                passed = valid() and ((gui ~= nil and gui.Parent == nil) or (baseDone ~= nil and baseDone()))
+            end
+        end
+    end
+
+    local why = "solved"
+    if not passed then
+        if aborted or not valid() then
+            why = "interrupted"
+        elseif sent then
+            why = "server result: " .. tostring(result)
+        elseif answer then
+            why = "code received but not sent"
+        elseif gui then
+            why = "game opened but no code received"
+        else
+            why = grabbed and "disc grabbed but game did not open" or "disc pickup not confirmed"
+        end
+    end
+    return passed, why, aborted or not valid()
 end
 
 local Window = Library:CreateWindow({
@@ -1405,7 +1593,156 @@ if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
     end
 end
 
-local T = {}
+T.results, T.busy, T.tgl, T.isOn = {}, {}, {}, {}
+
+T.alive = function()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return hum and hum.Health > 0 and char:FindFirstChild("HumanoidRootPart")
+end
+
+T.session = function(extra)
+    local map, char = workspace:FindFirstChild("Map"), player.Character
+    return function()
+        if not hubAlive or not map or not T.alive() then return false end
+        if player.Character ~= char or workspace:FindFirstChild("Map") ~= map then return false end
+        return not extra or extra() == true
+    end
+end
+
+T.hasTouch = function(part)
+    return part:FindFirstChildOfClass("TouchTransmitter") ~= nil
+end
+
+T.watch = function(part)
+    local valid = T.session()
+    local pos, parent, had, tr = part.Position, part.Parent, T.hasTouch(part), part.Transparency
+    return function()
+        if not valid() then return false end
+        local hrp = T.alive()
+        if part.Parent == parent and part:IsDescendantOf(workspace) then
+            return (had and not T.hasTouch(part))
+                or (tr < 1 and part.Transparency >= 1)
+                or part.AssemblyRootPart == hrp.AssemblyRootPart
+        end
+        return (hrp.Position - pos).Magnitude < 40
+    end
+end
+
+T.moveTo = function(pos, settle)
+    local hrp = T.alive()
+    if not hrp then return end
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.CFrame = CFrame.new(pos)
+    task.wait(settle or 0.35)
+end
+
+T.goTo = function(part, range)
+    range = range or 18
+    if not T.alive() or not part:IsDescendantOf(workspace) then return false end
+    if nearPart(part, range) then return true end
+    T.moveTo(findSafeSpotNear(part))
+    if part:IsDescendantOf(workspace) and not nearPart(part, range) then
+        T.moveTo(part.Position + Vector3.new(0, 4, 0), 0.25)
+    end
+    return nearPart(part, range)
+end
+
+T.goToRoot = function(root)
+    local part = root:IsA("BasePart") and root or root:FindFirstChildWhichIsA("BasePart", true)
+    if part then return T.goTo(part) end
+    if root:IsA("Model") then T.moveTo(root:GetPivot().Position + Vector3.new(0, 4, 0), 0.8) end
+    return false
+end
+
+T.reach = function(part, done, seconds)
+    local t = os.clock()
+    while os.clock() - t < seconds and not done() and part:IsDescendantOf(workspace) do
+        local hrp = T.alive()
+        if not hrp then break end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 1.5 + 1.5 * math.sin(os.clock() * 12), 0))
+        pcall(firetouchinterest, hrp, part, 0)
+        RunService.Heartbeat:Wait()
+        pcall(firetouchinterest, hrp, part, 1)
+    end
+    return done()
+end
+
+T.cdPart = function(cd)
+    local parent = cd.Parent
+    if not parent then return nil end
+    return parent:IsA("BasePart") and parent or parent:FindFirstChildWhichIsA("BasePart", true)
+end
+
+T.clickDetectors = function(root)
+    local list = {}
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("ClickDetector") then list[#list + 1] = d end
+    end
+    return list
+end
+
+T.clickAll = function(roots, collect, valid, limit)
+    if #roots == 0 then return false, "puzzle not found" end
+    local left = 0
+    for _, root in ipairs(roots) do
+        if not valid() then return false, "interrupted" end
+        T.goToRoot(root)
+        local t, clean, pending = os.clock(), 0, {}
+        while clean < 3 and os.clock() - t < limit do
+            if not valid() then return false, "interrupted" end
+            pending = collect(root)
+            for _, cd in ipairs(pending) do
+                if not valid() then return false, "interrupted" end
+                local part = T.cdPart(cd)
+                if part then T.goTo(part) end
+                if cd.Parent then pcall(fireclickdetector, cd, 0) end
+                task.wait(0.05)
+            end
+            clean = #pending == 0 and clean + 1 or 0
+            task.wait(0.15)
+        end
+        if clean < 3 then left += math.max(#pending, 1) end
+    end
+    if left > 0 then return false, left .. " left" end
+    return valid()
+end
+
+T.worker = function(name, label, isOn, setOff, solve)
+    T.isOn[name] = isOn
+    task.spawn(function()
+        while hubAlive do
+            task.wait(0.1)
+            if isOn() then
+                T.busy[name] = true
+                presenceHold += 1
+                local ran, ok, msg = pcall(function()
+                    task.wait(0.1)
+                    return solve(T.session(isOn))
+                end)
+                presenceHold -= 1
+                if isOn() then
+                    T.results[name] = ran and ok == true
+                    setOff()
+                    local tgl = T.tgl[name]
+                    if tgl and tgl.Value then pcall(function() tgl:SetValue(false) end) end
+                    local text
+                    if not ran then
+                        text = " error: " .. tostring(ok)
+                    elseif ok then
+                        text = " " .. (msg or "solved") .. "."
+                    else
+                        text = " not confirmed" .. (msg and (": " .. msg) or "") .. "."
+                    end
+                    Library:Notify(label .. text, 4)
+                end
+                T.busy[name] = nil
+            end
+        end
+    end)
+end
+
 T.dco = function(k, d)
     local o = {}
     for i = 1, #d do o[i] = string.char(bit32.bxor(d[i], k[(i - 1) % #k + 1])) end
@@ -1885,32 +2222,33 @@ T.grpItemESP:AddToggle("ItemBoxes",   { Text = "Boxes",           Default = true
 T.grpItemESP:AddToggle("ItemTracers", { Text = "Tracers",         Default = true,  Callback = function(v) itemShowTracers = v end })
 T.grpItemESP:AddToggle("ItemNames",   { Text = "Names",           Default = true,  Callback = function(v) itemShowNames   = v end })
 
-T.grpPuzzles:AddToggle("SolveCC",   { Text = "Color Code Solver", Default = false, Callback = function(v) solvingCC   = v end })
-T.grpPuzzles:AddToggle("SolveWire", { Text = "Wire Solver",       Default = false, Callback = function(v) solvingWire = v end })
+T.tgl.ColorCode = T.grpPuzzles:AddToggle("SolveCC",   { Text = "Color Code Solver", Default = false, Callback = function(v) solvingCC   = v end })
+T.tgl.Wire      = T.grpPuzzles:AddToggle("SolveWire", { Text = "Wire Solver",       Default = false, Callback = function(v) solvingWire = v end })
 T.grabCheese = function()
-    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     local detect = workspace
     for _, name in ipairs({ "Map", "CheeseAltar", "Items", "Item", "Detect" }) do
         detect = detect and detect:FindFirstChild(name)
     end
-    local touch = detect and detect:FindFirstChild("TouchInterest")
-    if not (hrp and touch) then return false end
+    if not (detect and T.alive()) then return false end
+    local taken = T.watch(detect)
     presenceHold += 1
-    task.wait(0.1)
-    -- firetouchinterest takes the part that owns the TouchInterest.
-    local ok = pcall(firetouchinterest, hrp, detect, 0)
-    task.wait(0.1)
-    pcall(firetouchinterest, hrp, detect, 1)
-    task.wait(0.05)
+    pcall(function()
+        task.wait(0.1)
+        for _ = 1, 3 do
+            if T.reach(detect, taken, 1) then break end
+            T.armTouch(detect)
+            task.wait(0.3)
+        end
+    end)
     presenceHold -= 1
-    return ok
+    return taken()
 end
 
 T.grpPuzzles:AddButton({
     Text = "Grab Cheese",
     Func = function()
         task.spawn(function()
-            if not T.grabCheese() then Library:Notify("Cheese TouchInterest not found or couldn't be fired.", 3) end
+            Library:Notify(T.grabCheese() and "Cheese grabbed." or "Cheese pickup not confirmed.", 3)
         end)
     end,
 })
@@ -1936,7 +2274,14 @@ T.armTouch = function(inst)
     return true
 end
 
-local function solveAltar()
+local function solveAltar(shouldAbort)
+    local valid = T.session()
+    local deadline = os.clock() + 35
+    local aborted = false
+    local function stop()
+        if not valid() or (shouldAbort and shouldAbort()) then aborted = true end
+        return aborted or os.clock() > deadline
+    end
     local function find(...)
         local inst = workspace
         for _, name in ipairs({ ... }) do
@@ -1944,30 +2289,161 @@ local function solveAltar()
         end
         return inst
     end
-    -- Pauses Desync and Invisible so neither can move the player while this runs.
-    presenceHold += 1
-    local ran, ok = pcall(function()
-        task.wait(0.1)
-        for _, items in ipairs({ find("PuzzleBin", "CheeseAltar", "Items") or false, find("Map", "CheeseAltar", "Items") or false }) do
-            if items then
-                local first, second = items:FindFirstChild("Part"), items:GetChildren()[2]
-                T.armTouch(first or items:FindFirstChild("Item"))
-                if second and second ~= first and second.Parent then T.armTouch(second) end
+    local function tools()
+        local set = {}
+        for _, holder in ipairs({ player:FindFirstChildOfClass("Backpack") or false, player.Character or false }) do
+            for _, o in ipairs(holder and holder:GetChildren() or {}) do
+                if o:IsA("Tool") then set[o] = true end
             end
         end
-        local detect = find("Map", "CheeseAltar", "Base", "Detect")
-        if not T.armTouch(detect) then return false end
-        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and detect:FindFirstChild("TouchInterest") then
-            pcall(firetouchinterest, hrp, detect, 0)
-            task.wait(0.1)
-            pcall(firetouchinterest, hrp, detect, 1)
+        return set
+    end
+    local function interact(part, done)
+        local function halt() return done() or stop() end
+        if halt() then return done() end
+        T.goTo(part, 12)
+        T.reach(part, halt, 1.2)
+        if not halt() then T.armTouch(part) end
+        if not halt() then
+            local char = player.Character
+            for _, limb in ipairs(char and char:GetChildren() or {}) do
+                if halt() then break end
+                if limb:IsA("BasePart") then
+                    pcall(firetouchinterest, limb, part, 0)
+                    task.wait()
+                    pcall(firetouchinterest, limb, part, 1)
+                end
+            end
         end
-        return true
+        if not halt() and part:IsDescendantOf(workspace) then
+            local cd = getCD(part)
+            if cd then pcall(fireclickdetector, cd, 0) end
+            local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if prompt then pcall(fireproximityprompt, prompt) end
+        end
+        local t = os.clock()
+        while os.clock() - t < 0.5 and not halt() do task.wait(0.05) end
+        return done()
+    end
+
+    local grabbed, placed, found = false, false, false
+    presenceHold += 1
+    local ran, err = pcall(function()
+        task.wait(0.1)
+        local altars = {}
+        for _, altar in ipairs({ find("Map", "CheeseAltar") or false, find("PuzzleBin", "CheeseAltar") or false }) do
+            if altar then altars[#altars + 1] = altar end
+        end
+        local base
+        for _, altar in ipairs(altars) do
+            base = base or altar:FindFirstChild("Base")
+        end
+        if not base then return end
+        local detect = base:FindFirstChild("Detect")
+        if not detect then
+            T.goToRoot(base)
+            detect = base:WaitForChild("Detect", 3)
+        end
+        if not detect then return end
+        found = true
+
+        local detectDone = T.watch(detect)
+        local function look()
+            local n = 0
+            for _, d in ipairs(base:GetDescendants()) do
+                n += 1
+                if d:IsA("BasePart") or d:IsA("Decal") then n += d.Transparency * 100 end
+            end
+            return n
+        end
+
+        local function place(item)
+            if stop() then return false end
+            T.goTo(detect, 12)
+            local before = look()
+            task.wait(0.3)
+            local steady = math.abs(look() - before) < 0.5
+            local function done()
+                if detectDone() then return true end
+                return grabbed and steady and valid() and nearPart(detect, 40)
+                    and detect:IsDescendantOf(workspace) and math.abs(look() - before) > 0.5
+            end
+            if interact(detect, done) then return true end
+            if item and not stop() and item:IsDescendantOf(workspace) and not item.Anchored
+                and item.AssemblyRootPart ~= T.alive().AssemblyRootPart then
+                T.goTo(item, 8)
+                item.AssemblyLinearVelocity = Vector3.zero
+                item.CFrame = detect.CFrame
+                T.goTo(detect, 12)
+                pcall(firetouchinterest, item, detect, 0)
+                task.wait(0.3)
+                pcall(firetouchinterest, item, detect, 1)
+                task.wait(0.2)
+            end
+            return done()
+        end
+
+        while not stop() and not placed do
+            local active, all = {}, {}
+            for _, altar in ipairs(altars) do
+                local folder = altar:FindFirstChild("Items")
+                if folder and not folder:FindFirstChildWhichIsA("BasePart", true) then
+                    for _, child in ipairs(folder:GetChildren()) do T.goToRoot(child) end
+                end
+                for _, d in ipairs(folder and folder:GetDescendants() or {}) do
+                    if d:IsA("BasePart") then
+                        all[#all + 1] = d
+                        if T.hasTouch(d) or getCD(d) or d:FindFirstChildWhichIsA("ProximityPrompt", true) then
+                            active[#active + 1] = d
+                        end
+                    end
+                end
+            end
+            for _, item in ipairs(#active > 0 and active or all) do
+                if stop() or placed then break end
+                if item:IsDescendantOf(workspace) then
+                    local before = tools()
+                    local watched = T.watch(item)
+                    local function taken()
+                        if watched() then return true end
+                        for tool in pairs(tools()) do
+                            if not before[tool] and valid() then return true end
+                        end
+                        return false
+                    end
+                    if interact(item, taken) then
+                        grabbed = true
+                        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                        for tool in pairs(tools()) do
+                            if not before[tool] and hum and tool.Parent ~= player.Character then
+                                pcall(function() hum:EquipTool(tool) end)
+                                task.wait(0.1)
+                            end
+                        end
+                    end
+                    placed = place(item)
+                end
+            end
+            if not placed then placed = place() end
+            task.wait(0.1)
+        end
     end)
     presenceHold -= 1
-    if not (ran and ok) then Library:Notify("Couldn't reach Map.CheeseAltar.Base.Detect.", 3) end
-    return ran and ok
+
+    local text
+    if placed then
+        text = "Altar solved."
+    elseif not ran then
+        text = "Altar error: " .. tostring(err)
+    elseif not found then
+        text = "Altar not found."
+    elseif aborted then
+        text = "Altar interrupted."
+    else
+        text = grabbed and "Cheese grabbed, placement not confirmed." or "Cheese pickup not confirmed."
+    end
+    Library:Notify(text, 4)
+    return placed, aborted
 end
 
 T.grpPuzzles:AddButton({
@@ -1978,14 +2454,14 @@ T.grpPuzzles:AddButton({
     Text = "Memory Disc Game",
     Func = function()
         task.spawn(function()
-            local got = solveMemoryGame()
-            Library:Notify(got and "Memory code sent." or "Memory code not received.", 3)
+            local passed, why = solveMemoryGame()
+            Library:Notify(passed and "Memory solved." or ("Memory not confirmed: " .. tostring(why) .. "."), 4)
         end)
     end,
 })
 
-T.grpLoneHouse:AddToggle("SquashThings", { Text = "Squash lil things", Default = false, Callback = function(v) squashingThings = v end })
-T.grpLoneHouse:AddToggle("SmokeThings",  { Text = "Smoke things",      Default = false, Callback = function(v) smokingThings   = v end })
+T.tgl.PinkSquash = T.grpLoneHouse:AddToggle("SquashThings", { Text = "Squash lil things", Default = false, Callback = function(v) squashingThings = v end })
+T.tgl.Smoke      = T.grpLoneHouse:AddToggle("SmokeThings",  { Text = "Smoke things",      Default = false, Callback = function(v) smokingThings   = v end })
 
 local solvingPaintings = false
 T.grpSunsetPlain = T.tabPuzzles:AddLeftGroupbox("Sunset Plain Puzzles")
@@ -1994,11 +2470,7 @@ local paintingsToggle = T.grpSunsetPlain:AddToggle("SolvePaintings", {
     Callback = function(v) solvingPaintings = v end,
 })
 do
-    local function finish(msg)
-        solvingPaintings = false
-        pcall(function() paintingsToggle:SetValue(false) end)
-        Library:Notify(msg, 3)
-    end
+    T.tgl.Painting = paintingsToggle
 
     local function findModelsFolder()
         local map = workspace:FindFirstChild("Map")
@@ -2028,54 +2500,46 @@ do
         return inst:FindFirstChildWhichIsA("BasePart", true)
     end
 
-    task.spawn(function()
-        while hubAlive do
-            task.wait(0.1)
-            if not solvingPaintings then continue end
+    T.worker("Painting", "Paintings", function() return solvingPaintings end, function() solvingPaintings = false end, function(valid)
+        local models = findModelsFolder()
+        if not models then return false, "puzzle not found" end
 
-            local models = findModelsFolder()
-            if not models then finish("Painting puzzle not found."); continue end
+        local list = models:GetChildren()
+        table.sort(list, function(a, b)
+            local na, nb = tonumber(a.Name), tonumber(b.Name)
+            if na and nb then return na < nb end
+            return a.Name < b.Name
+        end)
 
-            local list = models:GetChildren()
-            table.sort(list, function(a, b)
-                local na, nb = tonumber(a.Name), tonumber(b.Name)
-                if na and nb then return na < nb end
-                return a.Name < b.Name
-            end)
-
-            local first = list[1] and anyPart(list[1])
-            local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if first and hrp and not nearPart(first) then
-                hrp.CFrame = CFrame.new(findSafeSpotNear(first))
-                task.wait(0.5)
-            end
-
-            local failed = 0
-            for _, model in ipairs(list) do
-                if not solvingPaintings then break end
-                if isSolved(model) then continue end
-                local cds = getCDs(model)
-                if #cds == 0 then
-                    failed += 1
-                    continue
-                end
+        local failed = 0
+        for _, model in ipairs(list) do
+            if not valid() then return false, "interrupted" end
+            if not isSolved(model) then
+                T.goToRoot(model)
+                local clicked = false
                 local t0 = tick()
-                while solvingPaintings and model.Parent and not isSolved(model) do
+                while valid() and model.Parent and not isSolved(model) and tick() - t0 < 20 do
+                    local cds = getCDs(model)
+                    if #cds == 0 then break end
                     for _, cd in ipairs(cds) do
-                        if cd.Parent then pcall(fireclickdetector, cd, 10) end
+                        if isSolved(model) or not valid() then break end
+                        local part = T.cdPart(cd)
+                        if part then T.goTo(part) end
+                        if cd.Parent then
+                            pcall(fireclickdetector, cd, 0)
+                            clicked = true
+                        end
                     end
                     task.wait(0.3)
-                    if tick() - t0 > 20 then
-                        failed += 1
-                        break
-                    end
                 end
-            end
-
-            if solvingPaintings then
-                finish(failed == 0 and "Paintings solved." or ("Paintings done, " .. failed .. " failed."))
+                if not valid() then return false, "interrupted" end
+                local cleared = clicked and anyPart(model) ~= nil and #getCDs(model) == 0
+                if not (isSolved(model) or cleared) then failed += 1 end
             end
         end
+        if #list == 0 then return false, "no paintings loaded" end
+        if failed > 0 then return false, failed .. " unsolved" end
+        return true
     end)
 end
 
@@ -4750,203 +5214,186 @@ task.spawn(function()
         return bestIdx
     end
 
-    local function clicksFrom(cur, target)
-        if cur == 0 then return target end
-        return (target - cur) % #colorOrder
-    end
+    T.worker("ColorCode", "Color code", function() return solvingCC end, function() solvingCC = false end, function(valid)
+        local map = workspace:FindFirstChild("Map")
+        local cc = map and map:FindFirstChild("ColorCode")
+        local base = cc and cc:WaitForChild("Base", 5)
+        local btns = base and base:WaitForChild("Buttons", 5)
+        if not btns then return false, "buttons not found" end
 
-    while hubAlive do
-        task.wait(0.05)
-        if solvingCC then
-            local ok, base = pcall(function()
-                return workspace:WaitForChild("Map",10):WaitForChild("ColorCode",10):WaitForChild("Base",10)
-            end)
-            if not ok or not base then
-                solvingCC = false; Library:Notify("Could not find ColorCode.", 3)
+        local positions = cc:WaitForChild("CodePositions", 5)
+        local clue = positions and positions:WaitForChild("Clue", 5)
+        local note = clue and clue:WaitForChild("Note", 2)
+        if clue and not note then
+            T.goToRoot(clue)
+            note = clue:WaitForChild("Note", 5)
+        end
+        local frame = note and note:WaitForChild("Frame", 5)
+        if not frame then return false, "clue not found" end
+
+        local targets, bodies = {}, {}
+        for i = 1, 4 do
+            local label = frame:WaitForChild(tostring(i), 2)
+            if not (label and label:IsA("TextLabel")) then return false, "clue color " .. i .. " missing" end
+            targets[i] = getClicksNeeded(label.TextColor3)
+        end
+        T.goToRoot(btns)
+        for i = 1, 4 do
+            local btn = btns:WaitForChild(tostring(i), 5)
+            local body = btn and (btn:IsA("BasePart") and btn or btn:FindFirstChildWhichIsA("BasePart", true))
+            if not body then return false, "button " .. i .. " missing" end
+            bodies[i] = { btn = btn, body = body }
+        end
+
+        local function matches(i)
+            local c = readButtonColor(bodies[i].body)
+            if not c then return false end
+            if targets[i] == #colorOrder then return math.max(c.R, c.G, c.B) < 0.15 end
+            return getCurrentIndex(bodies[i].body) == targets[i]
+        end
+        local function allSet()
+            local match, gone = true, true
+            for i = 1, 4 do
+                match = match and matches(i)
+                gone = gone and not getCD(bodies[i].btn)
+            end
+            return match or gone
+        end
+        
+        local function allSet()
+            local match, gone = true, true
+            for i = 1, 4 do
+                match = match and matches(i)
+                gone = gone and not getCD(bodies[i].btn)
+            end
+            return match or gone
+        end
+
+        local blind = true
+        for i = 1, 4 do
+            local cd = getCD(bodies[i].btn)
+            local cur = getCurrentIndex(bodies[i].body)
+            if cur ~= 0 then blind = false end
+            local clicks = cur == 0 and targets[i] or (targets[i] - cur) % #colorOrder
+            if cd then
+                for _ = 1, clicks do pcall(fireclickdetector, cd, 0) end
+            end
+        end
+
+        local t0 = os.clock()
+        while valid() and not allSet() and os.clock() - t0 < 1 do task.wait() end
+        if not valid() then return false, "interrupted" end
+        if allSet() then return true end
+
+        for i = 1, 4 do
+            if getCurrentIndex(bodies[i].body) ~= 0 then blind = false end
+        end
+        if blind then return true, "entered, unverified" end
+        local unverified = false
+        for i = 1, 4 do
+            local btn, body = bodies[i].btn, bodies[i].body
+            local cd = getCD(btn)
+            if not cd then
+                if not matches(i) then return false, "button " .. i .. " not clickable" end
             else
-                local btns = base:FindFirstChild("Buttons")
-                if not btns then
-                    solvingCC = false; Library:Notify("No Buttons found.", 3)
-                else
-                    local clueOk, clueFrame = pcall(function()
-                        return workspace:WaitForChild("Map",10)
-                            :WaitForChild("ColorCode",10)
-                            :WaitForChild("CodePositions",10)
-                            :WaitForChild("Clue",10)
-                            :WaitForChild("Note",10)
-                            :WaitForChild("Frame",10)
-                    end)
-                    if not clueOk or not clueFrame then
-                        solvingCC = false; Library:Notify("Could not find clue frame.", 3)
+                local clicks, misses, changed = 0, 0, false
+                while clicks < 20 and (not matches(i) or (clicks == 0 and targets[i] == #colorOrder)) do
+                    if not valid() then return false, "interrupted" end
+                    T.goTo(body)
+                    local before = readButtonColor(body)
+                    pcall(fireclickdetector, cd, 0)
+                    clicks += 1
+                    local t = os.clock()
+                    while readButtonColor(body) == before and os.clock() - t < 0.8 do task.wait() end
+                    if readButtonColor(body) == before then
+                        misses += 1
                     else
-                        local parts = {
-                            btns:WaitForChild("1",10), btns:WaitForChild("2",10),
-                            btns:WaitForChild("3",10), btns:WaitForChild("4",10),
-                        }
-                        for _, part in ipairs(parts) do
-                            local cd = getCD(part)
-                            if cd then cd.MaxActivationDistance = 1e11 end
-                        end
-                        if not nearPart(parts[1]) then teleportTo(parts[1]); task.wait(0.5) end
-                        local targets = {}
-                        for i = 1, 4 do
-                            local label = clueFrame:FindFirstChild(tostring(i))
-                            if label and label:IsA("TextLabel") then
-                                targets[i] = getClicksNeeded(label.TextColor3)
-                            else
-                                targets[i] = 1
-                            end
-                        end
-                        for i, part in ipairs(parts) do
-                            if not solvingCC then break end
-                            local cd = getCD(part)
-                            if cd then
-                                local cur  = getCurrentIndex(part)
-                                local need = clicksFrom(cur, targets[i])
-                                for _ = 1, need do
-                                    if not solvingCC then break end
-                                    fireclickdetector(cd, 10); task.wait(0.15)
-                                end
-                            end
-                        end
-                        solvingCC = false
-                        Library:Notify("Color code solved.", 3)
+                        misses, changed = 0, true
                     end
+                    if misses >= 3 then break end
+                    task.wait(0.05)
+                end
+                if misses >= 3 and not changed then
+                    for _ = 1, (targets[i] - clicks) % #colorOrder do
+                        if not valid() then return false, "interrupted" end
+                        pcall(fireclickdetector, cd, 0)
+                        task.wait(0.2)
+                    end
+                    unverified = true
+                elseif not matches(i) and getCD(btn) then
+                    return false, "button " .. i .. " did not reach its color"
                 end
             end
         end
-    end
+        if not valid() then return false, "interrupted" end
+        return true, unverified and "entered, colors unreadable so unverified" or nil
+    end)
 end)
 
-task.spawn(function()
-    while hubAlive do
-        task.wait(0.05)
-        if solvingWire then
-            local map = workspace:FindFirstChild("Map")
-            if not map then solvingWire = false; Library:Notify("Map not found.", 3); continue end
-            local wirePuzzles = {}
-            for _, child in ipairs(map:GetChildren()) do
-                if child.Name == "Wire" then
-                    local wires = child:FindFirstChild("Wires")
-                    if wires then table.insert(wirePuzzles, wires) end
-                end
-            end
-            if #wirePuzzles == 0 then solvingWire = false; Library:Notify("Wire puzzle not found.", 3); continue end
-            local myHrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp then
-                local function distOf(wires)
-                    local part = wires:FindFirstChildWhichIsA("BasePart", true)
-                    return part and (part.Position - myHrp.Position).Magnitude or math.huge
-                end
-                table.sort(wirePuzzles, function(x, y) return distOf(x) < distOf(y) end)
-            end
-            for _, wires in ipairs(wirePuzzles) do
-                local parts = {}
-                for _, v in ipairs(wires:GetDescendants()) do
-                    if v.Name == "Part" and v:IsA("BasePart") then table.insert(parts, v) end
-                end
-                for _, part in ipairs(parts) do
-                    local cd = getCD(part)
-                    if cd then cd.MaxActivationDistance = 1e11 end
-                end
-                if #parts > 0 and not nearPart(parts[1]) then
-                    local bestSpot = findSafeSpotNear(parts[1])
-                    local char     = player.Character
-                    if char and char:FindFirstChild("HumanoidRootPart") then
-                        char.HumanoidRootPart.CFrame = CFrame.new(bestSpot)
-                    end
-                    task.wait(0.1)
-                end
-                local startedAt = tick()
-                while solvingWire do
-                    local pending = 0
-                    for _, part in ipairs(parts) do
-                        if part.Parent then
-                            local cd = getCD(part)
-                            if cd then
-                                pending += 1
-                                pcall(fireclickdetector, cd, 10)
-                            end
-                        end
-                    end
-                    if pending == 0 then break end
-                    if tick() - startedAt > 10 then
-                        Library:Notify("Wire puzzle timed out, moving on.", 3)
-                        break
-                    end
-                    RunService.Heartbeat:Wait()
-                end
-                if not solvingWire then break end
-            end
-            solvingWire = false
-            Library:Notify("All wire puzzles solved.", 3)
-        end
+T.worker("Wire", "Wires", function() return solvingWire end, function() solvingWire = false end, function(valid)
+    local map = workspace:FindFirstChild("Map")
+    local list = {}
+    for _, child in ipairs(map and map:GetChildren() or {}) do
+        local wires = child.Name == "Wire" and child:FindFirstChild("Wires")
+        if wires then list[#list + 1] = wires end
     end
+    return T.clickAll(list, function(wires)
+        local pending = {}
+        for _, part in ipairs(wires:GetDescendants()) do
+            local cd = part.Name == "Part" and part:IsA("BasePart") and getCD(part)
+            if cd then pending[#pending + 1] = cd end
+        end
+        return pending
+    end, valid, 20)
 end)
 
-task.spawn(function()
-    while hubAlive do
-        task.wait(0.1)
-        if squashingThings then
-            local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local ok, folder = pcall(function()
-                    return workspace:WaitForChild("Map", 5):WaitForChild("PinkSquash", 5)
-                end)
-                if ok and folder then
-                    local finished = true
-                    for _, part in ipairs(folder:GetChildren()) do
-                        if not squashingThings then finished = false; break end
-                        hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-                        if not hrp then finished = false; break end
-                        presenceHold += 1
-                        if not nearPart(part, 6) then
-                            hrp.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                            task.wait(0.5)
-                        else
-                            task.wait(0.1)
-                        end
-                        local ti = part:FindFirstChildOfClass("TouchInterest")
-                        if ti then
-                            pcall(firetouchinterest, hrp, part, 0); task.wait(0.05)
-                            pcall(firetouchinterest, hrp, part, 1)
-                        end
-                        task.wait(0.05)
-                        presenceHold -= 1
-                    end
-                    if finished then squashPasses += 1 end
-                end
+T.worker("PinkSquash", "Squash", function() return squashingThings end, function() squashingThings = false end, function(valid)
+    local map = workspace:FindFirstChild("Map")
+    local folder = map and map:FindFirstChild("PinkSquash")
+    if not folder then return false, "puzzle not found" end
+    local function remaining()
+        local touchable, visible = {}, {}
+        for _, d in ipairs(folder:GetDescendants()) do
+            if d:IsA("BasePart") and d.Transparency < 1 then
+                visible[#visible + 1] = d
+                if T.hasTouch(d) then touchable[#touchable + 1] = d end
             end
         end
+        return #touchable > 0 and touchable or visible
     end
+    local list = remaining()
+    if #list == 0 then
+        for _, child in ipairs(folder:GetChildren()) do T.goToRoot(child) end
+        list = remaining()
+    end
+    local squashed = 0
+    for _, part in ipairs(list) do
+        if not valid() then return false, "interrupted" end
+        if part:IsDescendantOf(workspace) then
+            local gone, height = T.watch(part), part.Size.Y
+            local function done() return gone() or part.Size.Y < height * 0.6 end
+            local function halt() return done() or not valid() end
+            for _ = 1, 3 do
+                if halt() then break end
+                T.reach(part, halt, 0.8)
+                if not halt() then
+                    T.moveTo(part.Position + Vector3.new(0, 4, 0), 0.4)
+                end
+            end
+            if done() then squashed += 1 end
+        else
+            squashed += 1
+        end
+    end
+    if not valid() then return false, "interrupted" end
+    if squashed < #list then return false, (#list - squashed) .. " left" end
+    return true
 end)
 
-task.spawn(function()
-    while hubAlive do
-        task.wait(0.1)
-        if smokingThings then
-            local ok, smokeFolder = pcall(function()
-                return workspace:WaitForChild("Map", 5):WaitForChild("Smoke", 5)
-            end)
-            if ok and smokeFolder then
-                for _, model in ipairs(smokeFolder:GetChildren()) do
-                    if not smokingThings then break end
-                    local hrp  = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-                    if not hrp then break end
-                    local root = model:FindFirstChildOfClass("BasePart") or model.PrimaryPart
-                    if root and not nearPart(root) then hrp.CFrame = root.CFrame + Vector3.new(0, 3, 0); task.wait(0.5) end
-                    while smokingThings do
-                        local cd = getCD(model)
-                        if not cd then break end
-                        fireclickdetector(cd, 0.05); task.wait(0.2)
-                    end
-                    task.wait(0.3)
-                end
-            end
-            smokingThings = false
-            Library:Notify("Smoke done.", 3)
-        end
-    end
+T.worker("Smoke", "Smoke", function() return smokingThings end, function() smokingThings = false end, function(valid)
+    local map = workspace:FindFirstChild("Map")
+    local folder = map and map:FindFirstChild("Smoke")
+    return T.clickAll(folder and folder:GetChildren() or {}, T.clickDetectors, valid, 20)
 end)
 
 task.spawn(function()
@@ -5031,56 +5478,84 @@ task.spawn(function()
         return true
     end
 
-    local function runFlagged(setFlag, isDone, limit)
-        setFlag(true)
+    local function runFlagged(name, setFlag, limit)
+        local function waitIdle(seconds)
+            local t = tick()
+            while T.busy[name] and tick() - t < seconds do task.wait(0.05) end
+        end
+        local function begin()
+            waitIdle(10)
+            T.results[name] = nil
+            setFlag(true)
+        end
+        begin()
         local t = tick()
         while masteryFarming and tick() - t < limit do
-            if isDone() then return true end
+            if T.results[name] ~= nil then return T.results[name] end
             if bearThreat() then
                 setFlag(false)
-                if not dodgeBear() then return false end
+                waitIdle(0.5)
+                if not dodgeBear() then return false, true end
                 task.wait(0.3)
-                setFlag(true)
+                begin()
+            elseif not T.isOn[name]() and not T.busy[name] then
+                return false, true
             end
             task.wait(0.1)
         end
         setFlag(false)
-        return masteryFarming
+        waitIdle(5)
+        return false, not masteryFarming
+    end
+
+    local function shouldStop()
+        return not masteryFarming or bearThreat()
     end
 
     local runners = {
         ColorCode = function()
-            return runFlagged(function(v) solvingCC = v end, function() return not solvingCC end, 30)
+            return runFlagged("ColorCode", function(v) solvingCC = v end, 120)
         end,
         Wire = function()
-            return runFlagged(function(v) solvingWire = v end, function() return not solvingWire end, 30)
+            return runFlagged("Wire", function(v) solvingWire = v end, 120)
         end,
         PinkSquash = function()
-            local before = squashPasses
-            local ok = runFlagged(function(v) squashingThings = v end, function() return squashPasses ~= before end, 60)
-            squashingThings = false
-            return ok
+            return runFlagged("PinkSquash", function(v) squashingThings = v end, 120)
         end,
         Smoke = function()
-            return runFlagged(function(v) smokingThings = v end, function() return not smokingThings end, 60)
+            return runFlagged("Smoke", function(v) smokingThings = v end, 180)
         end,
         Painting = function()
-            return runFlagged(function(v) solvingPaintings = v end, function() return not solvingPaintings end, 150)
+            return runFlagged("Painting", function(v) solvingPaintings = v end, 240)
         end,
         CheeseAltar = function()
-            if bearThreat() and not dodgeBear() then return false end
-            return solveAltar()
+            for _ = 1, 3 do
+                if bearThreat() and not dodgeBear() then return false, true end
+                local ok, aborted = solveAltar(shouldStop)
+                if ok then return true end
+                if not aborted then return false end
+                if not masteryFarming then return false, true end
+            end
+            return false, true
         end,
         Memory = function()
             for _ = 1, 3 do
-                if not masteryFarming then return false end
-                local _, _, aborted = solveMemoryGame(bearThreat)
-                if not aborted then return true end
-                if not dodgeBear() then return false end
+                if bearThreat() and not dodgeBear() then return false, true end
+                local ok, why, aborted = solveMemoryGame(shouldStop)
+                if ok then return true end
+                if not aborted then
+                    Library:Notify("Memory not confirmed: " .. tostring(why) .. ".", 4)
+                    return false
+                end
+                if not masteryFarming then return false, true end
             end
-            return false
+            return false, true
         end,
     }
+
+    local MAX_FAILURES = 3
+    local failures = {}
+    local lastMap = workspace:FindFirstChild("Map")
 
     local ORDER = { "ColorCode", "Wire", "PinkSquash", "Smoke", "Painting", "CheeseAltar", "Memory" }
 
@@ -5106,13 +5581,24 @@ task.spawn(function()
 
         if not team or team.Name ~= "Survivors" then
             table.clear(deferred)
+            table.clear(failures)
             task.wait(3)
             continue
         end
 
-        local fresh, later = {}, {}
+        local curMap = workspace:FindFirstChild("Map")
+        if curMap ~= lastMap then
+            lastMap = curMap
+            masteryFarmed = {}
+            table.clear(deferred)
+            table.clear(failures)
+        end
+
+        local fresh, later, gaveUp = {}, {}, false
         for _, name in ipairs(ORDER) do
-            if puzzleActive(name) then
+            if puzzleActive(name) and (failures[name] or 0) >= MAX_FAILURES then
+                gaveUp = true
+            elseif puzzleActive(name) then
                 if deferred[name] then later[#later + 1] = name else fresh[#fresh + 1] = name end
             end
         end
@@ -5127,7 +5613,7 @@ task.spawn(function()
                 presenceHold -= 1
                 continue
             end
-            if T.masteryResetAfter and T.masteryDidPuzzle then
+            if T.masteryResetAfter and T.masteryDidPuzzle and not gaveUp then
                 T.masteryDidPuzzle = false
                 local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
                 if hum then hum.Health = 0 end
@@ -5154,9 +5640,13 @@ task.spawn(function()
         presenceHold += 1
         task.wait(0.1)
         local home, homeChar = myRoot() and myRoot().CFrame, player.Character
-        local ran, ok = pcall(runners[name])
-        ok = ran and ok
+        local valid = T.session()
+        local ran, ok, aborted = pcall(runners[name])
+        if not ran then Library:Notify(name .. " error: " .. tostring(ok), 5) end
+        ok = ran and ok == true
         task.wait(0.5)
+        local sameRound = valid()
+        if not ok and sameRound and not puzzleActive(name) then ok = true end
         local hrp = myRoot()
         if masteryFarming and hrp and home and player.Character == homeChar then
             hrp.AssemblyLinearVelocity = Vector3.zero
@@ -5166,11 +5656,18 @@ task.spawn(function()
         end
         presenceHold -= 1
         if ok and masteryFarming then
-            masteryFarmed[name] = true
+            if sameRound then masteryFarmed[name] = true end
             deferred[name] = nil
+            failures[name] = nil
             T.masteryDidPuzzle = true
         elseif masteryFarming then
             deferred[name] = tick()
+            if sameRound and not aborted then
+                failures[name] = (failures[name] or 0) + 1
+                if failures[name] >= MAX_FAILURES then
+                    Library:Notify("Mastery: skipping " .. name .. " this round.", 4)
+                end
+            end
         end
         task.wait(1)
     end
