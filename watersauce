@@ -1379,12 +1379,6 @@ LV.bind(player.Character)
 if type(Library.OnUnload) == "function" then Library:OnUnload(LV.cleanup) end
 
 local T = {}
-T.knifeKits = T.knifeKits or {}
-T.cosmeticState = {}
-T.cosmeticId = "1576905311724376146"
-function T.setCosmetic(knife, theme)
-    T.cosmeticState = { knife = knife, theme = theme }
-end
 
 local function solveMemoryGame(shouldAbort)
     local pg = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
@@ -6969,7 +6963,6 @@ local function setupButterflyKnife()
         GRIP_MAT, METAL_MAT, GLOW_COLOR = th.gripMat, th.metalMat, th.glow
     end
     useTheme("Original")
-    local curThemeName = "Original"
 
     local HW = 0.075
     local HT = 0.055
@@ -7409,28 +7402,11 @@ local function setupButterflyKnife()
         if S.enabled then step(dt) end
     end)
 
-    T.knifeKits["Butterfly Knife"] = {
-        make = function(themeName)
-            local prev = curThemeName
-            useTheme(themeName or "Original")
-            local kv = buildKnife()
-            useTheme(prev)
-            local HOLD = R6_GRIP * HOLD_OFFSET
-            local framesA = HOLD * CFrame.new(PIN_A)
-            local parts, cfs = {}, {}
-            for _, e in ipairs(kv.list) do
-                parts[#parts + 1] = e[1]
-                cfs[#cfs + 1] = (e[2] == "A" and framesA or HOLD) * e[3]
-            end
-            return kv.model, parts, cfs
-        end,
-    }
     T.grpFun:AddToggle("ButterflyKnife", {
         Text = "Butterfly Knife", Default = false,
         Callback = function(v)
             S.enabled = v
             if v then task.spawn(makeTool) else removeTool() end
-            T.setCosmetic(v and "Butterfly Knife" or nil, curThemeName)
         end,
     })
     T.grpFunSettings:AddDropdown("ButterflyTheme", {
@@ -7438,8 +7414,6 @@ local function setupButterflyKnife()
         Callback = function(v)
             useTheme(v)
             rebuildKnife()
-            curThemeName = v
-            if S.enabled then T.setCosmetic("Butterfly Knife", v) end
         end,
     })
     T.grpFunSettings:AddToggle("ButterflyGlow", {
@@ -8435,33 +8409,17 @@ T.setupKnife = function(TOOL_NAME)
 
     local THEME_NAMES = { "Original", "Fade", "Doppler", "Gamma Doppler", "Ruby", "Sapphire", "Emerald", "Tiger Tooth", "Marble Fade", "Lore", "Crimson Web", "Black Pearl" }
 
-    local curTheme = THEME_NAMES[1]
-    T.knifeKits[TOOL_NAME] = {
-        make = function(themeName)
-            local kv = buildKnife(THEMES[themeName] or THEMES.Original)
-            local HOLD = R6_GRIP * HOLD_OFFSET
-            local parts, cfs = {}, {}
-            for _, e in ipairs(kv.list) do
-                parts[#parts + 1] = e[1]
-                cfs[#cfs + 1] = HOLD * KNIFE_ROT * e[2]
-            end
-            return kv.model, parts, cfs
-        end,
-    }
     T.grpFun:AddToggle(TOOL_NAME, {
         Text = TOOL_NAME, Default = false,
         Callback = function(on)
             S.enabled = on
             if on then task.spawn(makeTool) else removeTool() end
-            T.setCosmetic(on and TOOL_NAME or nil, curTheme)
         end,
     })
     T.grpFunSettings:AddDropdown(TOOL_NAME .. "Theme", {
         Text = TOOL_NAME .. " Theme", Values = THEME_NAMES, Default = 1,
         Callback = function(name)
             setTheme(name)
-            curTheme = name
-            if S.enabled then T.setCosmetic(TOOL_NAME, name) end
         end,
     })
     T.grpFunSettings:AddToggle(TOOL_NAME .. "Glow", {
@@ -9213,39 +9171,11 @@ T.setupKusarigama = function()
         S.tool = nil
     end
 
-    local curKName = THEME
-    T.knifeKits["Kusarigama"] = {
-        make = function(themeName)
-            local W = build(THEMES[themeName] or THEMES.Original)
-            local HOLD = R6_GRIP * HOLD_OFFSET
-            local down = CFrame.Angles(-DEG90, 0, 0)
-            local eyeY = EYE_Y * SCALE
-            local parts, cfs = {}, {}
-            for _, e in ipairs(W.list) do
-                parts[#parts + 1] = e[1]
-                cfs[#cfs + 1] = HOLD * SICKLE_ROT * e[2]
-            end
-            for i = 1, LINK_COUNT do
-                local lf = HOLD * CFrame.new(0, eyeY - (i - 0.5) * SPACING, 0) * down
-                for _, e in ipairs(W.links[i]) do
-                    parts[#parts + 1] = e[1]
-                    cfs[#cfs + 1] = lf * e[2]
-                end
-            end
-            local wf = HOLD * CFrame.new(0, eyeY - LINK_COUNT * SPACING, 0) * down
-            for _, e in ipairs(W.weight) do
-                parts[#parts + 1] = e[1]
-                cfs[#cfs + 1] = wf * e[2]
-            end
-            return W.model, parts, cfs
-        end,
-    }
     T.grpFun:AddToggle("Kusarigama", {
         Text = "Kusarigama", Default = false,
         Callback = function(on)
             ENABLED = on
             if on then task.spawn(makeTool) else removeTool() end
-            T.setCosmetic(on and "Kusarigama" or nil, curKName)
         end,
     })
     T.grpFunSettings:AddDropdown("KusarigamaTheme", {
@@ -9257,8 +9187,6 @@ T.setupKusarigama = function()
             S.weapon = build(THEMES[name])
             S.weapon.model.Parent = parent
             S.trailOn, C.ready = false, false
-            curKName = name
-            if ENABLED then T.setCosmetic("Kusarigama", name) end
         end,
     })
     T.grpFunSettings:AddToggle("KusarigamaGlow", {
@@ -9492,7 +9420,6 @@ T.setupDevTab = function()
         local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
         return okDecode and data or nil, status, raw
     end
-    T.relaySend, T.relayHook = send, hook
 
     local function readRegistry()
         local msg = send("GET", hook .. "/messages/" .. REGISTRY_ID)
@@ -9869,22 +9796,6 @@ T.setupDevTab = function()
                     for _ in string.gmatch(data.content, "[^\n]+") do n += 1 end
                 end
                 Library:Notify(string.format("GET %s · %d lines · %s", tostring(status), n, string.sub(tostring(raw), 1, 60)), 8)
-            end)
-        end,
-    })
-    grp:AddButton({
-        Text = "Create Cosmetic Relay",
-        Func = function()
-            if not hasHook() then Library:Notify("Set the relay first.", 3); return end
-            task.spawn(function()
-                local msg = send("POST", hook .. "?wait=true", { content = "```\n\n```" })
-                if type(msg) == "table" and msg.id then
-                    T.cosmeticId = tostring(msg.id)
-                    if setclipboard then setclipboard(tostring(msg.id)) end
-                    Library:Notify("Cosmetic relay " .. tostring(msg.id) .. " copied. Hardcode it into T.cosmeticId for everyone.", 10)
-                else
-                    Library:Notify("Cosmetic relay post failed.", 4)
-                end
             end)
         end,
     })
@@ -10810,122 +10721,3 @@ if type(Library.OnUnload) == "function" then
         for p in pairs(speedTrackers) do removeSpeedTracker(p) end
     end)
 end
-T.setupCosmeticSync = function()
-    T.knifeKits = T.knifeKits or {}
-    local STALE = 15
-    local PRESENT = {}
-    local MODELS = {}
-
-    local function myLine()
-        local st = T.cosmeticState or {}
-        if not st.knife then return nil end
-        return string.format("%d:%s:%s:%d", player.UserId, st.knife, st.theme or "Original", os.time())
-    end
-
-    task.spawn(function()
-        task.wait(math.random() * 2)
-        while hubAlive do
-            local id, send, hook = T.cosmeticId, T.relaySend, T.relayHook
-            if id ~= "" and send and hook and hook ~= "" then
-                pcall(function()
-                    local data = send("GET", hook .. "/messages/" .. id)
-                    local content = type(data) == "table" and data.content or ""
-                    local now = os.time()
-                    local rows = {}
-                    for line in string.gmatch(content, "[^\n]+") do
-                        local uid, t = string.match(line, "^(%d+):[^:]*:[^:]*:(%d+)$")
-                        if uid and uid ~= tostring(player.UserId) and now - tonumber(t) <= STALE then
-                            rows[#rows + 1] = line
-                        end
-                    end
-                    local mine = myLine()
-                    if mine then rows[#rows + 1] = mine end
-                    send("PATCH", hook .. "/messages/" .. id, { content = "```\n" .. table.concat(rows, "\n") .. "\n```" })
-                end)
-            end
-            task.wait(3)
-        end
-    end)
-
-    task.spawn(function()
-        task.wait(math.random() * 2 + 1)
-        while hubAlive do
-            local id, send, hook = T.cosmeticId, T.relaySend, T.relayHook
-            if id ~= "" and send and hook and hook ~= "" then
-                pcall(function()
-                    local data = send("GET", hook .. "/messages/" .. id)
-                    local content = type(data) == "table" and data.content or ""
-                    local out = {}
-                    for line in string.gmatch(content, "[^\n]+") do
-                        local uid, knife, theme, t = string.match(line, "^(%d+):([^:]*):([^:]*):(%d+)$")
-                        if uid then out[uid] = { knife = knife, theme = theme, t = tonumber(t) } end
-                    end
-                    PRESENT = out
-                end)
-            end
-            task.wait(2)
-        end
-    end)
-
-    local function handOf(char)
-        return char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-    end
-
-    local function clear(p)
-        local m = MODELS[p]
-        if m then pcall(function() m.model:Destroy() end); MODELS[p] = nil end
-    end
-
-    hubConnect(RunService.RenderStepped, function()
-        local now = os.time()
-        local want = {}
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= player then
-                local info = PRESENT[tostring(p.UserId)]
-                if info and info.knife and info.knife ~= "" and T.knifeKits[info.knife] and now - (info.t or 0) <= STALE then
-                    want[p] = info
-                end
-            end
-        end
-        for p in pairs(MODELS) do
-            if not want[p] then clear(p) end
-        end
-        for p, info in pairs(want) do
-            local char = p.Character
-            local hand = char and handOf(char)
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if not (hand and hum and hum.Health > 0) then
-                clear(p)
-            else
-                local m = MODELS[p]
-                if not m or m.knife ~= info.knife or m.theme ~= info.theme then
-                    clear(p)
-                    local kit = T.knifeKits[info.knife]
-                    local ok, model, parts, cfs = pcall(kit.make, info.theme)
-                    if ok and model and parts then
-                        model.Parent = workspace
-                        m = { model = model, parts = parts, cfs = cfs, knife = info.knife, theme = info.theme }
-                        MODELS[p] = m
-                    else
-                        m = nil
-                    end
-                end
-                if m then
-                    local base = hand.CFrame
-                    local parts, cfs = {}, {}
-                    for i = 1, #m.parts do parts[i] = m.parts[i]; cfs[i] = base * m.cfs[i] end
-                    workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
-                end
-            end
-        end
-    end)
-
-    hubConnect(Players.PlayerRemoving, clear)
-
-    if type(Library.OnUnload) == "function" then
-        Library:OnUnload(function()
-            for p in pairs(MODELS) do clear(p) end
-        end)
-    end
-end
-T.setupCosmeticSync()
