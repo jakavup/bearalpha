@@ -1379,6 +1379,13 @@ LV.bind(player.Character)
 if type(Library.OnUnload) == "function" then Library:OnUnload(LV.cleanup) end
 
 local T = {}
+T.knifeKits = T.knifeKits or {}
+T.cosmeticState = {}
+T.cosmeticId = "1576905311724376146"
+function T.setCosmetic(knife, theme)
+    T.cosmeticState = { knife = knife, theme = theme }
+end
+
 local function solveMemoryGame(shouldAbort)
     local pg = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
     if not pg then return nil end
@@ -5295,81 +5302,56 @@ task.spawn(function()
             if targets[i] == #colorOrder then return math.max(c.R, c.G, c.B) < 0.15 end
             return getCurrentIndex(bodies[i].body) == targets[i]
         end
-        local function allSet()
-            local match, gone = true, true
-            for i = 1, 4 do
-                match = match and matches(i)
-                gone = gone and not getCD(bodies[i].btn)
+        local waitFor = math.clamp(player:GetNetworkPing() * 2 + 0.1, 0.2, 0.8)
+
+        local function setButton(i)
+            local btn, body = bodies[i].btn, bodies[i].body
+            local clicks, misses, changed = 0, 0, false
+            while clicks < 20 and (not matches(i) or (clicks == 0 and targets[i] == #colorOrder)) do
+                if not valid() then return "interrupted" end
+                local cd = getCD(btn)
+                if not cd then return matches(i) or ("button " .. i .. " not clickable") end
+                local before = readButtonColor(body)
+                pcall(fireclickdetector, cd, 0)
+                clicks += 1
+                local t = os.clock()
+                while readButtonColor(body) == before and os.clock() - t < waitFor do RunService.Heartbeat:Wait() end
+                if readButtonColor(body) == before then misses += 1 else misses, changed = 0, true end
+                if misses >= 3 then break end
             end
-            return match or gone
-        end
-        
-        local function allSet()
-            local match, gone = true, true
-            for i = 1, 4 do
-                match = match and matches(i)
-                gone = gone and not getCD(bodies[i].btn)
+            if misses >= 3 and not changed then
+                for _ = 1, (targets[i] - clicks) % #colorOrder do
+                    local cd = getCD(btn)
+                    if not (valid() and cd) then break end
+                    pcall(fireclickdetector, cd, 0)
+                    task.wait(0.1)
+                end
+                return "unverified"
             end
-            return match or gone
+            if not matches(i) and getCD(btn) then return "button " .. i .. " did not reach its color" end
+            return true
         end
 
-        local blind = true
+        local results, pending = {}, 4
         for i = 1, 4 do
-            local cd = getCD(bodies[i].btn)
-            local cur = getCurrentIndex(bodies[i].body)
-            if cur ~= 0 then blind = false end
-            local clicks = cur == 0 and targets[i] or (targets[i] - cur) % #colorOrder
-            if cd then
-                for _ = 1, clicks do pcall(fireclickdetector, cd, 0) end
-            end
+            task.spawn(function()
+                local ok, res = pcall(setButton, i)
+                results[i] = ok and res or tostring(res)
+                pending -= 1
+            end)
         end
-
         local t0 = os.clock()
-        while valid() and not allSet() and os.clock() - t0 < 1 do task.wait() end
+        while pending > 0 and os.clock() - t0 < 15 do task.wait() end
         if not valid() then return false, "interrupted" end
-        if allSet() then return true end
-
-        for i = 1, 4 do
-            if getCurrentIndex(bodies[i].body) ~= 0 then blind = false end
-        end
-        if blind then return true, "entered, unverified" end
         local unverified = false
         for i = 1, 4 do
-            local btn, body = bodies[i].btn, bodies[i].body
-            local cd = getCD(btn)
-            if not cd then
-                if not matches(i) then return false, "button " .. i .. " not clickable" end
-            else
-                local clicks, misses, changed = 0, 0, false
-                while clicks < 20 and (not matches(i) or (clicks == 0 and targets[i] == #colorOrder)) do
-                    if not valid() then return false, "interrupted" end
-                    T.goTo(body)
-                    local before = readButtonColor(body)
-                    pcall(fireclickdetector, cd, 0)
-                    clicks += 1
-                    local t = os.clock()
-                    while readButtonColor(body) == before and os.clock() - t < 0.8 do task.wait() end
-                    if readButtonColor(body) == before then
-                        misses += 1
-                    else
-                        misses, changed = 0, true
-                    end
-                    if misses >= 3 then break end
-                    task.wait(0.05)
-                end
-                if misses >= 3 and not changed then
-                    for _ = 1, (targets[i] - clicks) % #colorOrder do
-                        if not valid() then return false, "interrupted" end
-                        pcall(fireclickdetector, cd, 0)
-                        task.wait(0.2)
-                    end
-                    unverified = true
-                elseif not matches(i) and getCD(btn) then
-                    return false, "button " .. i .. " did not reach its color"
-                end
+            local res = results[i]
+            if res == "unverified" then
+                unverified = true
+            elseif res ~= true then
+                return false, tostring(res or ("button " .. i .. " timed out"))
             end
         end
-        if not valid() then return false, "interrupted" end
         return true, unverified and "entered, colors unreadable so unverified" or nil
     end)
 end)
@@ -6987,6 +6969,7 @@ local function setupButterflyKnife()
         GRIP_MAT, METAL_MAT, GLOW_COLOR = th.gripMat, th.metalMat, th.glow
     end
     useTheme("Original")
+    local curThemeName = "Original"
 
     local HW = 0.075
     local HT = 0.055
@@ -7426,11 +7409,28 @@ local function setupButterflyKnife()
         if S.enabled then step(dt) end
     end)
 
+    T.knifeKits["Butterfly Knife"] = {
+        make = function(themeName)
+            local prev = curThemeName
+            useTheme(themeName or "Original")
+            local kv = buildKnife()
+            useTheme(prev)
+            local HOLD = R6_GRIP * HOLD_OFFSET
+            local framesA = HOLD * CFrame.new(PIN_A)
+            local parts, cfs = {}, {}
+            for _, e in ipairs(kv.list) do
+                parts[#parts + 1] = e[1]
+                cfs[#cfs + 1] = (e[2] == "A" and framesA or HOLD) * e[3]
+            end
+            return kv.model, parts, cfs
+        end,
+    }
     T.grpFun:AddToggle("ButterflyKnife", {
         Text = "Butterfly Knife", Default = false,
         Callback = function(v)
             S.enabled = v
             if v then task.spawn(makeTool) else removeTool() end
+            T.setCosmetic(v and "Butterfly Knife" or nil, curThemeName)
         end,
     })
     T.grpFunSettings:AddDropdown("ButterflyTheme", {
@@ -7438,6 +7438,8 @@ local function setupButterflyKnife()
         Callback = function(v)
             useTheme(v)
             rebuildKnife()
+            curThemeName = v
+            if S.enabled then T.setCosmetic("Butterfly Knife", v) end
         end,
     })
     T.grpFunSettings:AddToggle("ButterflyGlow", {
@@ -8433,17 +8435,33 @@ T.setupKnife = function(TOOL_NAME)
 
     local THEME_NAMES = { "Original", "Fade", "Doppler", "Gamma Doppler", "Ruby", "Sapphire", "Emerald", "Tiger Tooth", "Marble Fade", "Lore", "Crimson Web", "Black Pearl" }
 
+    local curTheme = THEME_NAMES[1]
+    T.knifeKits[TOOL_NAME] = {
+        make = function(themeName)
+            local kv = buildKnife(THEMES[themeName] or THEMES.Original)
+            local HOLD = R6_GRIP * HOLD_OFFSET
+            local parts, cfs = {}, {}
+            for _, e in ipairs(kv.list) do
+                parts[#parts + 1] = e[1]
+                cfs[#cfs + 1] = HOLD * KNIFE_ROT * e[2]
+            end
+            return kv.model, parts, cfs
+        end,
+    }
     T.grpFun:AddToggle(TOOL_NAME, {
         Text = TOOL_NAME, Default = false,
         Callback = function(on)
             S.enabled = on
             if on then task.spawn(makeTool) else removeTool() end
+            T.setCosmetic(on and TOOL_NAME or nil, curTheme)
         end,
     })
     T.grpFunSettings:AddDropdown(TOOL_NAME .. "Theme", {
         Text = TOOL_NAME .. " Theme", Values = THEME_NAMES, Default = 1,
         Callback = function(name)
             setTheme(name)
+            curTheme = name
+            if S.enabled then T.setCosmetic(TOOL_NAME, name) end
         end,
     })
     T.grpFunSettings:AddToggle(TOOL_NAME .. "Glow", {
@@ -8474,6 +8492,803 @@ T.setupKnife = function(TOOL_NAME)
 end
 T.setupKnife("Karambit")
 T.setupKnife("Bayonet")
+
+T.setupKusarigama = function()
+    local THEME = "Original"
+    local SCALE = 3
+    local LINK_COUNT = 12
+    local INSPECT_KEY = Enum.KeyCode.F
+    local SHOW_OUTLINE, SHOW_TRAIL, SHOW_ARM = true, true, true
+
+    local UIS = UserInputService
+    local ENABLED = false
+
+    local v, Z0, DEG90, METAL = Vector3.new, Vector3.zero, math.rad(90), Enum.Material.Metal
+    local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+    local function ang(d) return CFrame.Angles(math.rad(d.X), math.rad(d.Y), math.rad(d.Z)) end
+
+    local BASE_OFFSET = v(1.3, -1.1, -2.4)
+    local REST_ROT = CFrame.Angles(DEG90, 0, 0)
+    local R6_GRIP = CFrame.new(0, -1, 0) * CFrame.Angles(-DEG90, 0, 0)
+    local HOLD_OFFSET = CFrame.new(0, 0.05, 0)
+    local SICKLE_ROT = CFrame.Angles(0, DEG90, 0)
+    local BASE_SP = 0.075
+    local SPACING, GRAVITY, DAMP, ITERS, SUB, MAX_STEP, TRAIL_SPEED = BASE_SP * SCALE, 30 * SCALE, 0.985, 10, 2, 0.6 * SCALE, 14 * SCALE
+    local H_BOT, H_TOP = -0.30, 0.55
+    local EYE_Y = H_BOT - 0.075
+    local ARM_SCALE, ARM_GAP = 0.55, 0.18
+    local ALL_ARMS = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" }
+    local KEEP = { SpecialMesh = true, BlockMesh = true, CylinderMesh = true, FileMesh = true, Decal = true, Texture = true, SurfaceAppearance = true }
+
+    local THEMES = {
+        Original = { { rgb(72, 74, 78), rgb(150, 152, 156), rgb(206, 207, 210) }, rgb(228, 229, 232), rgb(92, 58, 34), Enum.Material.Wood, rgb(28, 24, 22), rgb(62, 62, 66), rgb(112, 112, 116), rgb(70, 70, 74), rgb(235, 235, 235) },
+        Lacquer = { { rgb(28, 28, 32), rgb(70, 70, 78), rgb(120, 120, 128) }, rgb(230, 225, 220), rgb(140, 18, 22), Enum.Material.SmoothPlastic, rgb(14, 12, 12), rgb(172, 136, 60), rgb(40, 40, 44), rgb(150, 20, 24), rgb(255, 60, 60) },
+        Bone = { { rgb(150, 146, 136), rgb(200, 198, 190), rgb(236, 234, 228) }, rgb(250, 250, 252), rgb(226, 216, 192), Enum.Material.Marble, rgb(92, 70, 50), rgb(120, 112, 100), rgb(150, 146, 138), rgb(110, 104, 96), rgb(255, 245, 220) },
+        Gold = { { rgb(170, 125, 35), rgb(240, 205, 95), rgb(250, 222, 125) }, rgb(255, 238, 170), rgb(40, 30, 20), Enum.Material.Wood, rgb(190, 150, 45), rgb(212, 175, 55), rgb(220, 185, 75), rgb(200, 160, 50), rgb(255, 210, 90) },
+        Fade = { { rgb(250, 214, 70), rgb(242, 100, 182), rgb(122, 70, 205) }, rgb(255, 238, 250), rgb(30, 28, 34), Enum.Material.Fabric, rgb(242, 100, 182), rgb(122, 110, 142), rgb(150, 140, 170), rgb(200, 90, 200), rgb(255, 120, 210) },
+        Doppler = { { rgb(22, 10, 42), rgb(132, 42, 172), rgb(32, 62, 192), rgb(16, 10, 32) }, rgb(205, 190, 255), rgb(20, 18, 26), Enum.Material.Fabric, rgb(70, 60, 96), rgb(70, 60, 96), rgb(90, 80, 120), rgb(110, 40, 170), rgb(170, 80, 255) },
+        Jade = { { rgb(0, 50, 26), rgb(22, 202, 112), rgb(0, 72, 40) }, rgb(205, 255, 225), rgb(16, 24, 20), Enum.Material.Fabric, rgb(56, 92, 72), rgb(56, 92, 72), rgb(80, 120, 96), rgb(30, 150, 90), rgb(40, 255, 140) },
+        Stealth = { { rgb(30, 30, 33), rgb(55, 55, 60), rgb(40, 40, 44) }, rgb(120, 120, 125), rgb(18, 18, 20), Enum.Material.SmoothPlastic, rgb(10, 10, 11), rgb(30, 30, 32), rgb(38, 38, 40), rgb(28, 28, 30), rgb(90, 90, 95) },
+    }
+
+    local function K(t, hp, hr, sr, orbit, rate, throw, pin, ease)
+        return { t = t, hp = hp or Z0, hr = hr or Z0, sr = sr or Z0, orbit = orbit or 0, rate = rate or 0, throw = throw or 0, pin = pin or 0, ease = ease }
+    end
+
+    local DRAW = { keys = {
+        K(0, v(0, -0.5, 0.12), v(-40, 0, 0)),
+        K(0.30, v(0, -0.08, 0.03), v(8, 0, -14), nil, 0, 0, 0, 0, "out"),
+        K(0.55, nil, v(0, 0, 5), nil, 0, 0, 0, 0, "out"),
+        K(0.80, nil, nil, nil, 0, 0, 0, 0, "back"),
+    } }
+
+    local TRICKS = {
+        { plane = "side", keys = {
+            K(0),
+            K(0.25, v(0.05, 0.06, 0), v(10, 0, -10), nil, 0.9, 420, 0, 0.5, "inout"),
+            K(0.60, v(0.08, 0.08, 0), v(12, 0, -12), nil, 0.9, 1050, 0, 1, "inout"),
+            K(1.90, v(0.08, 0.08, 0), v(12, 0, -12), nil, 0.9, 1050, 0, 1, "linear"),
+            K(2.15, v(0.02, 0.02, 0), v(4, 0, 0), nil, 0.9, 600, 0, 0, "out"),
+            K(2.50, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "flat", keys = {
+            K(0),
+            K(0.30, v(-0.1, 0.35, 0.05), v(30, 0, 0), nil, 0.85, 380, 0, 0.5, "inout"),
+            K(0.70, v(-0.15, 0.55, 0.1), v(40, 0, 0), nil, 0.85, 900, 0, 1, "inout"),
+            K(2.00, v(-0.15, 0.55, 0.1), v(40, 0, 0), nil, 0.85, 900, 0, 1, "linear"),
+            K(2.30, v(0, 0.1, 0.02), v(6, 0, 0), nil, 0.85, 500, 0, 0, "out"),
+            K(2.65, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.18, v(0, -0.06, 0.16), v(-22, 0, 0), nil, 0, 0, 0.1, 0.4, "inout"),
+            K(0.32, v(0, 0.06, -0.14), v(22, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(0.60, v(0, 0.05, -0.12), v(18, 0, 0), nil, 0, 0, 0.98, 1, "linear"),
+            K(0.90, v(0, -0.04, 0.12), v(-14, 0, 0), nil, 0, 0, 0.12, 0.9, "in"),
+            K(1.05, v(0, 0, 0.02), v(-4, 0, 0), nil, 0, 0, 0.12, 0, "out"),
+            K(1.40, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(0, -0.06, 0.03), v(-14, 0, 0), v(0, 0, 28), 0, 0, 0, 0, "inout"),
+            K(0.55, v(0, 0.05, 0), v(10, 0, -6), v(0, 0, -380), 0, 0, 0, 0, "linear"),
+            K(0.95, v(0, 0.02, 0), v(4, 0, 4), v(0, 0, -720), 0, 0, 0, 0, "out"),
+            K(1.25, nil, nil, v(0, 0, -720), 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.30, v(-0.15, 0.16, 0.04), v(10, -20, 0), nil, 0, 0, 0, 0, "inout"),
+            K(0.85, v(-0.16, 0.18, 0.04), v(10, -20, 0), v(0, 360, 0), 0, 0, 0, 0, "inout"),
+            K(1.40, v(-0.15, 0.16, 0.04), v(10, -20, 0), v(0, 720, 0), 0, 0, 0, 0, "inout"),
+            K(1.75, nil, nil, v(0, 720, 0), 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.45, v(-0.35, 0.28, 0.08), v(10, -60, 18), nil, 0, 0, 0, 0, "inout"),
+            K(1.30, v(-0.37, 0.30, 0.10), v(14, -66, 24), nil, 0, 0, 0, 0, "inout"),
+            K(1.75, v(-0.30, 0.32, 0.06), v(-6, -18, 180), nil, 0, 0, 0, 0, "inout"),
+            K(2.50, v(-0.29, 0.34, 0.05), v(-9, -15, 188), nil, 0, 0, 0, 0, "inout"),
+            K(3.00, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.20, v(0, 0.02, 0), v(4, 0, 0), nil, 0, 0, 0.05, 0.25, "inout"),
+            K(0.55, v(-0.08, 0.1, 0.02), v(10, -12, 0), nil, 0, 0, 0.05, 1, "out"),
+            K(0.85, v(-0.08, 0.1, 0.02), v(10, -12, 0), nil, 0, 0, 0.05, 1, "linear"),
+            K(0.95, v(0, -0.05, 0.02), v(-8, 0, 0), nil, 0, 0, 0.05, 0, "out"),
+            K(1.30, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "side", keys = {
+            K(0),
+            K(0.25, v(0.05, 0.06, 0), v(-10, 0, -10), nil, 0.9, -420, 0, 0.5, "inout"),
+            K(0.60, v(0.08, 0.1, 0), v(-12, 0, -14), nil, 0.9, -1100, 0, 1, "inout"),
+            K(1.80, v(0.08, 0.1, 0), v(-12, 0, -14), nil, 0.9, -1100, 0, 1, "linear"),
+            K(2.05, v(0.02, 0.02, 0), v(4, 0, 0), nil, 0.9, -600, 0, 0, "out"),
+            K(2.40, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "flat", keys = {
+            K(0),
+            K(0.30, v(0.1, -0.4, -0.1), v(-25, 0, 0), nil, 0.8, 400, 0, 0.5, "inout"),
+            K(0.65, v(0.1, -0.45, -0.1), v(-30, 0, 0), nil, 0.8, 1000, 0, 1, "inout"),
+            K(1.80, v(0.1, -0.45, -0.1), v(-30, 0, 0), nil, 0.8, 1000, 0, 1, "linear"),
+            K(2.05, v(0, -0.05, 0), v(-4, 0, 0), nil, 0.8, 500, 0, 0, "out"),
+            K(2.40, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.15, v(0, -0.06, 0.16), v(-22, 0, 0), nil, 0, 0, 0.1, 0.4, "inout"),
+            K(0.28, v(0, 0.06, -0.14), v(22, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(0.55, v(0, -0.04, 0.12), v(-14, 0, 0), nil, 0, 0, 0.12, 1, "in"),
+            K(0.68, v(0, 0.06, -0.14), v(22, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(0.95, v(0, -0.04, 0.12), v(-14, 0, 0), nil, 0, 0, 0.12, 0.9, "in"),
+            K(1.10, nil, nil, nil, 0, 0, 0.12, 0, "out"),
+            K(1.45, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.15, v(0, -0.15, 0.04), v(-18, 0, 0), nil, 0, 0, 0, 0, "inout"),
+            K(0.45, v(0, 0.9, -0.1), v(20, 0, 0), v(0, 0, -400), 0, 0, 0, 0, "out"),
+            K(0.80, v(0, 0.05, 0), v(8, 0, 0), v(0, 0, -720), 0, 0, 0, 0, "in"),
+            K(0.90, v(0, -0.12, 0.03), v(-14, 0, 0), v(0, 0, -720), 0, 0, 0, 0, "out"),
+            K(1.25, nil, nil, v(0, 0, -720), 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.30, v(-0.2, 0.05, 0), v(0, -15, 35), nil, 0, 0, 0, 0, "inout"),
+            K(0.65, v(0.2, 0.05, 0), v(0, 15, -35), nil, 0, 0, 0, 0, "inout"),
+            K(1.00, v(-0.2, 0.05, 0), v(0, -15, 35), nil, 0, 0, 0, 0, "inout"),
+            K(1.35, v(0.1, 0.03, 0), v(0, 8, -15), nil, 0, 0, 0, 0, "inout"),
+            K(1.65, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.25, v(-0.12, 0.14, 0.03), v(8, -15, 0), nil, 0, 0, 0, 0, "inout"),
+            K(0.70, v(-0.12, 0.16, 0.03), v(8, -15, 0), v(0, 540, 0), 0, 0, 0, 0, "inout"),
+            K(1.15, v(-0.12, 0.14, 0.03), v(8, -15, 0), v(0, 1080, 0), 0, 0, 0, 0, "inout"),
+            K(1.45, nil, nil, v(0, 1080, 0), 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(0, -0.06, 0.03), v(-14, 0, 0), v(0, 0, -28), 0, 0, 0, 0, "inout"),
+            K(0.55, v(0, 0.05, 0), v(10, 0, 6), v(0, 0, 380), 0, 0, 0, 0, "linear"),
+            K(0.95, v(0, 0.02, 0), v(4, 0, -4), v(0, 0, 720), 0, 0, 0, 0, "out"),
+            K(1.25, nil, nil, v(0, 0, 720), 0, 0, 0, 0, "back"),
+        } },
+        { plane = "flat", keys = {
+            K(0),
+            K(0.30, v(-0.1, 0.35, 0.05), v(30, 0, 0), nil, 0.85, -400, 0, 0.5, "inout"),
+            K(0.60, v(-0.15, 0.6, 0.1), v(40, 0, 0), nil, 0.85, -1200, 0, 1, "inout"),
+            K(1.70, v(-0.15, 0.6, 0.1), v(40, 0, 0), nil, 0.85, -1200, 0, 1, "linear"),
+            K(2.00, v(0, 0.1, 0.02), v(6, 0, 0), nil, 0.85, -500, 0, 0, "out"),
+            K(2.35, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "side", keys = {
+            K(0),
+            K(0.25, v(0.05, 0.06, 0), v(10, 0, -10), nil, 0.9, 500, 0, 0.5, "inout"),
+            K(0.55, v(0.08, 0.08, 0), v(12, 0, -12), nil, 0.9, 1100, 0, 1, "inout"),
+            K(1.40, v(0.08, 0.08, 0), v(12, 0, -12), nil, 0.9, 1100, 0, 1, "linear"),
+            K(1.55, v(0, 0.06, -0.15), v(22, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(1.85, v(0, -0.04, 0.12), v(-14, 0, 0), nil, 0, 0, 0.12, 0.9, "in"),
+            K(2.00, nil, nil, nil, 0, 0, 0.12, 0, "out"),
+            K(2.35, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.45, v(-0.3, 0.25, 0.1), v(5, -90, 10), nil, 0, 0, 0, 0, "inout"),
+            K(1.30, v(-0.32, 0.27, 0.12), v(8, -95, 14), nil, 0, 0, 0, 0, "inout"),
+            K(1.70, v(-0.3, 0.3, 0.1), v(-10, -90, 170), nil, 0, 0, 0, 0, "inout"),
+            K(2.40, v(-0.3, 0.32, 0.1), v(-12, -92, 176), nil, 0, 0, 0, 0, "inout"),
+            K(2.85, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+    }
+
+    local ATTACKS = {
+        { keys = {
+            K(0),
+            K(0.14, v(0.15, 0.35, 0.15), v(55, 10, -10), nil, 0, 0, 0, 0, "out"),
+            K(0.26, v(-0.1, -0.35, -0.45), v(-75, -10, 10), nil, 0, 0, 0, 0, "in"),
+            K(0.40, v(-0.08, -0.3, -0.4), v(-70, -8, 8), nil, 0, 0, 0, 0, "out"),
+            K(0.70, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(0.4, 0.15, 0), v(10, 65, -25), nil, 0, 0, 0, 0, "out"),
+            K(0.27, v(-0.65, -0.05, -0.25), v(-10, -75, 25), nil, 0, 0, 0, 0, "in"),
+            K(0.42, v(-0.6, -0.08, -0.2), v(-8, -70, 20), nil, 0, 0, 0, 0, "out"),
+            K(0.72, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.12, v(-0.1, 0.1, 0.2), v(20, -20, 0), nil, 0, 0, 0, 0, "out"),
+            K(0.24, v(0.05, 0, -0.55), v(-25, 10, 0), nil, 0, 0, 0, 0, "in"),
+            K(0.40, v(0, -0.05, 0.25), v(15, 0, 0), nil, 0, 0, 0, 0, "inout"),
+            K(0.70, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.12, v(0, -0.05, 0.2), v(-20, 0, 0), nil, 0, 0, 0.1, 0.5, "out"),
+            K(0.24, v(0, 0.05, -0.25), v(20, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(0.45, v(0, 0.03, -0.2), v(15, 0, 0), nil, 0, 0, 0.98, 1, "linear"),
+            K(0.70, v(0, -0.03, 0.1), v(-10, 0, 0), nil, 0, 0, 0.1, 0.8, "in"),
+            K(0.85, nil, nil, nil, 0, 0, 0.1, 0, "out"),
+            K(1.10, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(-0.1, -0.4, 0.1), v(-50, 0, 15), nil, 0, 0, 0, 0, "out"),
+            K(0.26, v(0.1, 0.35, -0.4), v(60, 0, -10), nil, 0, 0, 0, 0, "in"),
+            K(0.40, v(0.08, 0.3, -0.35), v(55, 0, -8), nil, 0, 0, 0, 0, "out"),
+            K(0.70, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(-0.55, 0.1, 0), v(10, -65, 25), nil, 0, 0, 0, 0, "out"),
+            K(0.27, v(0.45, -0.05, -0.25), v(-10, 75, -25), nil, 0, 0, 0, 0, "in"),
+            K(0.42, v(0.4, -0.08, -0.2), v(-8, 70, -20), nil, 0, 0, 0, 0, "out"),
+            K(0.72, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.12, v(0.4, 0.15, 0), v(10, 65, -25), nil, 0, 0, 0, 0, "out"),
+            K(0.24, v(-0.6, -0.05, -0.25), v(-10, -75, 25), nil, 0, 0, 0, 0, "in"),
+            K(0.36, v(-0.55, 0.1, -0.1), v(10, -65, 25), nil, 0, 0, 0, 0, "out"),
+            K(0.48, v(0.45, -0.05, -0.25), v(-10, 75, -25), nil, 0, 0, 0, 0, "in"),
+            K(0.62, v(0.4, -0.08, -0.2), v(-8, 70, -20), nil, 0, 0, 0, 0, "out"),
+            K(0.92, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(0.3, 0.1, 0.05), v(0, 40, -15), v(0, 0, 40), 0, 0, 0, 0, "out"),
+            K(0.38, v(-0.5, 0, -0.3), v(0, -70, 20), v(0, 0, -400), 0, 0, 0, 0, "linear"),
+            K(0.55, v(-0.4, 0, -0.2), v(0, -60, 15), v(0, 0, -720), 0, 0, 0, 0, "out"),
+            K(0.85, nil, nil, v(0, 0, -720), 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.14, v(0, 0.4, -0.3), v(50, 0, 0), nil, 0, 0, 0, 0, "out"),
+            K(0.26, v(0, -0.25, -0.5), v(-60, 0, 0), nil, 0, 0, 0, 0, "in"),
+            K(0.45, v(0, -0.1, 0.3), v(-20, 0, 0), nil, 0, 0, 0, 0, "inout"),
+            K(0.75, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.16, v(0, 0.35, 0.2), v(45, 0, 0), nil, 0, 0, 0.2, 0.6, "out"),
+            K(0.30, v(0, -0.2, -0.3), v(-45, 0, 0), nil, 0, 0, 0.9, 1, "in"),
+            K(0.50, v(0, -0.15, -0.25), v(-40, 0, 0), nil, 0, 0, 0.9, 1, "linear"),
+            K(0.75, v(0, 0, 0.1), v(-5, 0, 0), nil, 0, 0, 0.1, 0.8, "in"),
+            K(0.90, nil, nil, nil, 0, 0, 0.1, 0, "out"),
+            K(1.15, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "side", keys = {
+            K(0),
+            K(0.15, v(0.05, 0.06, 0), v(10, 0, -10), nil, 0.9, 900, 0, 0.8, "inout"),
+            K(0.55, v(0.08, 0.08, 0), v(12, 0, -12), nil, 0.9, 1400, 0, 1, "linear"),
+            K(0.68, v(0, 0.05, -0.2), v(20, 0, 0), nil, 0, 0, 0.98, 1, "out"),
+            K(0.90, v(0, -0.03, 0.1), v(-10, 0, 0), nil, 0, 0, 0.1, 0.8, "in"),
+            K(1.05, nil, nil, nil, 0, 0, 0.1, 0, "out"),
+            K(1.30, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.12, v(0, 0, 0.25), v(-10, 0, 0), v(0, -90, 0), 0, 0, 0, 0, "out"),
+            K(0.22, v(-0.1, 0.05, -0.7), v(-5, 0, 0), v(0, -90, 0), 0, 0, 0, 0, "in"),
+            K(0.38, v(-0.08, 0.04, -0.6), v(-4, 0, 0), v(0, -90, 0), 0, 0, 0, 0, "out"),
+            K(0.68, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { keys = {
+            K(0),
+            K(0.12, v(0.35, 0.35, 0.1), v(45, 40, -30), nil, 0, 0, 0, 0, "out"),
+            K(0.24, v(-0.45, -0.3, -0.35), v(-55, -50, 30), nil, 0, 0, 0, 0, "in"),
+            K(0.36, v(-0.45, 0.35, 0.1), v(45, -40, 30), nil, 0, 0, 0, 0, "out"),
+            K(0.48, v(0.35, -0.3, -0.35), v(-55, 50, -30), nil, 0, 0, 0, 0, "in"),
+            K(0.62, v(0.3, -0.25, -0.3), v(-50, 45, -25), nil, 0, 0, 0, 0, "out"),
+            K(0.92, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+        { plane = "flat", keys = {
+            K(0),
+            K(0.15, v(0.2, -0.45, 0), v(-30, 30, 0), nil, 0.8, 900, 0, 0.8, "out"),
+            K(0.55, v(-0.2, -0.45, -0.1), v(-30, -30, 0), nil, 0.8, 1300, 0, 1, "linear"),
+            K(0.75, v(0, -0.1, 0), v(-6, 0, 0), nil, 0.8, 600, 0, 0, "out"),
+            K(1.05, nil, nil, nil, 0, 0, 0, 0, "back"),
+        } },
+    }
+
+    for _, a in ipairs(ATTACKS) do a.attack = true end
+
+    local EASE = {
+        linear = function(x) return x end,
+        ["in"] = function(x) return x * x * x end,
+        out = function(x) return 1 - (1 - x) ^ 3 end,
+        inout = function(x) return x < 0.5 and 4 * x * x * x or 1 - (-2 * x + 2) ^ 3 / 2 end,
+        back = function(x) return 1 + 2.70158 * (x - 1) ^ 3 + 1.70158 * (x - 1) ^ 2 end,
+    }
+
+    local function sample(anim, t)
+        local ks = anim.keys
+        for i = 2, #ks do
+            local b = ks[i]
+            if t <= b.t then
+                local a = ks[i - 1]
+                local f = (EASE[b.ease] or EASE.inout)((t - a.t) / (b.t - a.t))
+                local function n(k) return a[k] + (b[k] - a[k]) * f end
+                return a.hp:Lerp(b.hp, f), a.hr:Lerp(b.hr, f), a.sr:Lerp(b.sr, f), n("orbit"), n("rate"), n("throw"), n("pin")
+            end
+        end
+        local k = ks[#ks]
+        return k.hp, k.hr, k.sr, k.orbit, k.rate, k.throw, k.pin
+    end
+
+    local function gradientAt(stops, t)
+        local x = math.clamp(t, 0, 1) * (#stops - 1)
+        local i = math.min(math.floor(x), #stops - 2)
+        return stops[i + 1]:Lerp(stops[i + 2], x - i)
+    end
+
+    local function cubic(P, t)
+        local u = 1 - t
+        return P[1] * (u * u * u) + P[2] * (3 * u * u * t) + P[3] * (3 * u * t * t) + P[4] * (t * t * t)
+    end
+
+    local function lookFrame(at, dir)
+        if dir.Magnitude < 1e-5 then return CFrame.new(at) end
+        dir = dir.Unit
+        return CFrame.lookAt(at, at + dir, math.abs(dir.Y) > 0.98 and Vector3.xAxis or Vector3.yAxis)
+    end
+
+    local function newPart(class, size, color, mat, refl, shape)
+        local p = Instance.new(class)
+        p.Size, p.Color, p.Material, p.Reflectance = size, color, mat or Enum.Material.SmoothPlastic, refl or 0
+        p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow, p.Massless = true, false, false, false, false, true
+        p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+        if shape then p.Shape = shape end
+        return p
+    end
+    local CYL, BALL = Enum.PartType.Cylinder, Enum.PartType.Ball
+
+    local BLADE_CURVE = { v(0.02, H_TOP + 0.06, 0), v(0.24, H_TOP + 0.17, 0), v(0.50, H_TOP + 0.13, 0), v(0.70, H_TOP - 0.06, 0) }
+
+    local function build(th)
+        local bladeStops, edgeC, handleC, handleMat, wrapC, metalC, chainC, weightC, glowC = table.unpack(th)
+        local model = Instance.new("Model")
+        model.Name = "KusarigamaViewmodel"
+        local list = {}
+        local function sc(p, cf)
+            p.Size *= SCALE
+            p.Parent = model
+            return { p, cf.Rotation + cf.Position * SCALE }
+        end
+        local function add(p, cf) list[#list + 1] = sc(p, cf); return p end
+        local sub = sc
+
+        local function tri(pa, pb, pc, thick, color, refl)
+            local ab, ac, bc = pb - pa, pc - pa, pc - pb
+            local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+            if abd > acd and abd > bcd then pc, pa = pa, pc elseif acd > bcd and acd > abd then pa, pb = pb, pa end
+            ab, ac, bc = pb - pa, pc - pa, pc - pb
+            local right = ac:Cross(ab)
+            if right.Magnitude < 1e-6 then return end
+            right = right.Unit
+            local up, back = bc:Cross(right).Unit, bc.Unit
+            local h = math.abs(ab:Dot(up))
+            if h < 1e-4 then return end
+            add(newPart("WedgePart", v(thick, h, math.abs(ab:Dot(back))), color, METAL, refl), CFrame.fromMatrix((pa + pb) / 2, right, up, back))
+            add(newPart("WedgePart", v(thick, h, math.abs(ac:Dot(back))), color, METAL, refl), CFrame.fromMatrix((pa + pc) / 2, -right, up, -back))
+        end
+
+        local upright = CFrame.Angles(0, 0, DEG90)
+        add(newPart("Part", v(H_TOP - H_BOT, 0.085, 0.085), handleC, handleMat, 0, CYL), CFrame.new(0, (H_TOP + H_BOT) / 2, 0) * upright)
+        for i = 0, 5 do
+            add(newPart("Part", v(0.03, 0.093, 0.093), wrapC, Enum.Material.Fabric, 0, CYL), CFrame.new(0, H_BOT + 0.12 + i * 0.075, 0) * upright)
+        end
+        add(newPart("Part", v(0.05, 0.097, 0.097), metalC, METAL, 0.15, CYL), CFrame.new(0, H_BOT - 0.01, 0) * upright)
+        add(newPart("Part", v(0.07, 0.1, 0.1), metalC, METAL, 0.15, CYL), CFrame.new(0, H_TOP + 0.02, 0) * upright)
+        add(newPart("Part", v(0.07, 0.09, 0.03), metalC, METAL, 0.15), CFrame.new(0.04, H_TOP + 0.06, 0))
+        for i = 0, 11 do
+            local a = (i + 0.5) / 12 * math.pi * 2
+            local r, t = v(math.cos(a), math.sin(a), 0), v(-math.sin(a), math.cos(a), 0)
+            add(newPart("Part", v(0.023, 0.016, 0.016), metalC, METAL, 0.18, CYL), CFrame.fromMatrix(v(0, EYE_Y, 0) + r * 0.035, t, r))
+        end
+
+        local N = 20
+        local P, L, R, Nm, T = {}, {}, {}, {}, {}
+        for i = 0, N do T[i] = i / N; P[i] = cubic(BLADE_CURVE, T[i]) end
+        for i = 0, N do
+            local d = (P[math.min(i + 1, N)] - P[math.max(i - 1, 0)]).Unit
+            Nm[i] = v(d.Y, -d.X, 0)
+            L[i] = P[i] - Nm[i] * 0.016 * (1 - T[i]) ^ 0.5
+            R[i] = P[i] + Nm[i] * 0.09 * (1 - T[i]) ^ 0.85
+        end
+        for i = 0, N - 1 do
+            local c = gradientAt(bladeStops, (T[i] + T[i + 1]) / 2)
+            tri(L[i], R[i], R[i + 1], 0.02, c, 0.18)
+            tri(L[i], R[i + 1], L[i + 1], 0.02, c, 0.18)
+            local q0, q1 = R[i] - Nm[i] * 0.024 * (1 - T[i]) ^ 0.6, R[i + 1] - Nm[i + 1] * 0.024 * (1 - T[i + 1]) ^ 0.6
+            tri(R[i], R[i + 1], q1, 0.023, edgeC, 0.35)
+            tri(R[i], q1, q0, 0.023, edgeC, 0.35)
+        end
+
+        local links, ROD, LL, LW = {}, 0.012, BASE_SP * 1.45, 0.04
+        for i = 1, LINK_COUNT do
+            local tw = i % 2 == 0 and CFrame.Angles(0, 0, DEG90) or CFrame.identity
+            local l = {}
+            for _, s in ipairs({ -1, 1 }) do
+                l[#l + 1] = sub(newPart("Part", v(LL - ROD, ROD, ROD), chainC, METAL, 0.2, CYL), tw * CFrame.new(s * LW / 2, 0, 0) * CFrame.Angles(0, DEG90, 0))
+                l[#l + 1] = sub(newPart("Part", v(LW + ROD, ROD, ROD), chainC, METAL, 0.2, CYL), tw * CFrame.new(0, 0, s * (LL - ROD) / 2))
+            end
+            links[i] = l
+        end
+
+        local ball = newPart("Part", v(0.16, 0.16, 0.16), weightC, METAL, 0.2, BALL)
+        local weight = {
+            sub(newPart("Part", v(0.05, 0.06, 0.06), metalC, METAL, 0.15, CYL), CFrame.new(0, 0, -0.03) * CFrame.Angles(0, DEG90, 0)),
+            sub(ball, CFrame.new(0, 0, -0.12)),
+            sub(newPart("Part", v(0.06, 0.06, 0.06), metalC, METAL, 0.2, BALL), CFrame.new(0, 0, -0.21)),
+        }
+
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.Position, a1.Position = v(0, 0.06 * SCALE, 0), v(0, -0.06 * SCALE, 0)
+        a0.Parent, a1.Parent = ball, ball
+        local trail = Instance.new("Trail")
+        trail.Attachment0, trail.Attachment1 = a0, a1
+        trail.Color = ColorSequence.new(glowC)
+        trail.Transparency = NumberSequence.new(0.3, 1)
+        trail.LightEmission, trail.Lifetime, trail.MinLength, trail.FaceCamera, trail.Enabled = 1, 0.18, 0, true, false
+        trail.Parent = ball
+
+        local hl = Instance.new("Highlight")
+        hl.Adornee, hl.FillTransparency, hl.OutlineColor, hl.OutlineTransparency = model, 1, glowC, 0.55
+        hl.DepthMode, hl.Enabled = Enum.HighlightDepthMode.Occluded, SHOW_OUTLINE
+        hl.Parent = model
+
+        return { model = model, list = list, links = links, weight = weight, trail = trail }
+    end
+
+    local function cloneOf(inst)
+        local old = inst.Archivable
+        inst.Archivable = true
+        local ok, c = pcall(inst.Clone, inst)
+        inst.Archivable = old
+        return ok and c or nil
+    end
+
+    local function firstPerson()
+        local cam = workspace.CurrentCamera
+        return player.CameraMode == Enum.CameraMode.LockFirstPerson or (cam.Focus.Position - cam.CFrame.Position).Magnitude < 1
+    end
+
+    local function gripFor(char)
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.RigType == Enum.HumanoidRigType.R15 then
+            local hand = char:FindFirstChild("RightHand")
+            local att = hand and hand:FindFirstChild("RightGripAttachment")
+            return hand, att and att.CFrame or CFrame.new(0, -0.15, 0) * CFrame.Angles(-DEG90, 0, 0)
+        end
+        return char:FindFirstChild("Right Arm"), R6_GRIP
+    end
+
+    local S = { weapon = build(THEMES[THEME] or THEMES.Original), hidden = {}, sway = Vector2.zero, trailOn = false, conns = {} }
+    local C = { ready = false, pos = {}, prev = {}, phase = 0 }
+    local floorParams = RaycastParams.new()
+    floorParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local function buildArms(char)
+        if S.arms then S.arms.model:Destroy() end
+        S.arms = nil
+        local hand, grip = gripFor(char)
+        if not hand then return end
+        local isR15 = char:FindFirstChild("RightHand") ~= nil
+        local model = Instance.new("Model")
+        local h = Instance.new("Humanoid")
+        h.DisplayDistanceType, h.HealthDisplayType, h.RequiresNeck = Enum.HumanoidDisplayDistanceType.None, Enum.HumanoidHealthDisplayType.AlwaysOff, false
+        if isR15 then h.RigType = Enum.HumanoidRigType.R15 end
+        h.Parent = model
+        for _, src in ipairs(char:GetChildren()) do
+            if src:IsA("Shirt") or src:IsA("BodyColors") or (not isR15 and src:IsA("CharacterMesh")) then
+                local c = cloneOf(src)
+                if c then c.Parent = model end
+            end
+        end
+        local parts = {}
+        for _, n in ipairs(isR15 and { "RightHand", "RightLowerArm" } or { "Right Arm" }) do
+            local p = char:FindFirstChild(n)
+            local c = p and p:IsA("BasePart") and cloneOf(p)
+            if c then
+                for _, d in ipairs(c:GetChildren()) do
+                    if not KEEP[d.ClassName] then d:Destroy() elseif d:IsA("SpecialMesh") then d.Scale *= ARM_SCALE end
+                end
+                c.Anchored, c.CanCollide, c.CanQuery, c.CanTouch, c.CastShadow, c.Massless = true, false, false, false, false, true
+                c.LocalTransparencyModifier = 0
+                c.Size *= ARM_SCALE
+                local rel = hand.CFrame:ToObjectSpace(p.CFrame)
+                parts[#parts + 1] = { c, CFrame.new(grip.Position + (rel.Position - grip.Position) * ARM_SCALE + v(0, ARM_GAP, 0)) * rel.Rotation }
+                c.Parent = model
+            end
+        end
+        S.arms = { model = model, parts = parts, hand = hand }
+    end
+
+    local function hideArms(char, hide)
+        for _, n in ipairs(ALL_ARMS) do
+            local real = char:FindFirstChild(n)
+            if real and real:IsA("BasePart") then
+                if hide then
+                    S.hidden[real] = true
+                    real.LocalTransparencyModifier = 1
+                elseif S.hidden[real] then
+                    real.LocalTransparencyModifier = 0
+                    S.hidden[real] = nil
+                end
+            end
+        end
+    end
+
+    local function setTrail(on)
+        if on == S.trailOn then return end
+        S.trailOn = on
+        if on then S.weapon.trail:Clear() end
+        S.weapon.trail.Enabled = on
+    end
+
+    local function hideAll()
+        setTrail(false)
+        S.weapon.model.Parent = nil
+        if S.arms then S.arms.model.Parent = nil end
+        if player.Character then hideArms(player.Character, false) end
+        S.anim, C.ready = nil, false
+    end
+
+    local function simulate(dt, anchor, floorY, drive)
+        local n, h = LINK_COUNT, dt / SUB
+        local g = v(0, -GRAVITY * h * h, 0)
+        local from, reach = C.pos[0], LINK_COUNT * SPACING * 0.98
+        for s = 1, SUB do
+            local a = from:Lerp(anchor, s / SUB)
+            C.pos[0], C.prev[0] = a, a
+            for i = 1, n do
+                local p = C.pos[i]
+                local vel = (p - C.prev[i]) * DAMP
+                if vel.Magnitude > MAX_STEP then vel = vel.Unit * MAX_STEP end
+                C.prev[i], C.pos[i] = p, p + vel + g
+            end
+            local pinned = false
+            if drive then
+                local off = drive.target - a
+                local target = off.Magnitude > reach and a + off.Unit * reach or drive.target
+                C.pos[n] = C.pos[n]:Lerp(target, drive.pin)
+                pinned = drive.pin >= 0.5
+                local span = C.pos[n] - a
+                for i = 1, n - 1 do C.pos[i] = C.pos[i]:Lerp(a + span * (i / n), drive.pin * 0.6) end
+            end
+            for _ = 1, ITERS do
+                for i = 0, n - 1 do
+                    local p0, p1 = C.pos[i], C.pos[i + 1]
+                    local d = p1 - p0
+                    local len = d.Magnitude
+                    if len > SPACING then
+                        local corr = d * ((len - SPACING) / len)
+                        if i == 0 then C.pos[1] = p1 - corr
+                        elseif pinned and i + 1 == n then C.pos[i] = p0 + corr
+                        else C.pos[i], C.pos[i + 1] = p0 + corr * 0.5, p1 - corr * 0.5 end
+                    end
+                end
+            end
+            if floorY then
+                for i = 1, n do
+                    local p, q = C.pos[i], C.prev[i]
+                    if p.Y < floorY then
+                        C.pos[i] = v(p.X, floorY, p.Z)
+                        C.prev[i] = v((p.X + q.X) / 2, floorY, (p.Z + q.Z) / 2)
+                    end
+                end
+            end
+        end
+    end
+
+    local function step(dt)
+        local cam, char, tool = workspace.CurrentCamera, player.Character, S.tool
+        if not (cam and char and tool and tool.Parent == char) then hideAll(); return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then hideAll(); return end
+        if not S.arms or not S.arms.hand.Parent then buildArms(char) end
+        if not S.arms then return end
+        dt = math.clamp(dt, 1 / 240, 1 / 30)
+        local handle = tool:FindFirstChild("Handle")
+        if handle then handle.LocalTransparencyModifier = 1 end
+
+        local hp, hr, sr, orbit, rate, throw, pin = Z0, Z0, Z0, 0, 0, 0, 0
+        if S.anim then
+            local t = os.clock() - S.animStart
+            if t >= S.anim.keys[#S.anim.keys].t then S.anim = nil else hp, hr, sr, orbit, rate, throw, pin = sample(S.anim, t) end
+        end
+
+        local parts, cfs, root = {}, {}, nil
+        local hand, grip = gripFor(char)
+        if not hand then return end
+        if firstPerson() then
+            local d = UIS:GetMouseDelta()
+            S.sway = S.sway:Lerp(Vector2.new(math.clamp(-d.X * 0.0025, -0.12, 0.12), math.clamp(-d.Y * 0.0025, -0.12, 0.12)), math.min(dt * 10, 1))
+            local t = os.clock()
+            local handCF = cam.CFrame * CFrame.new(S.sway.X * 0.6, S.sway.Y * 0.4 + math.sin(t * 1.6) * 0.012, math.sin(t * 0.8) * 0.006)
+                * CFrame.Angles(S.sway.Y, S.sway.X, S.sway.X * 0.6) * CFrame.new(BASE_OFFSET + hp) * ang(hr) * REST_ROT
+            root = handCF * grip * HOLD_OFFSET
+            hideArms(char, true)
+            S.arms.model.Parent = SHOW_ARM and cam or nil
+            if SHOW_ARM then
+                for _, p in ipairs(S.arms.parts) do parts[#parts + 1], cfs[#cfs + 1] = p[1], handCF * p[2] end
+            end
+        else
+            S.arms.model.Parent = nil
+            hideArms(char, false)
+            root = hand.CFrame * grip * HOLD_OFFSET
+        end
+
+        local W = S.weapon
+        W.model.Parent = cam
+        local frame = root * SICKLE_ROT * ang(sr)
+        for _, e in ipairs(W.list) do parts[#parts + 1], cfs[#cfs + 1] = e[1], frame * e[2] end
+
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local origin = hrp and hrp.Position or cam.CFrame.Position
+        local anchorW = frame * v(0, EYE_Y * SCALE, 0)
+        local anchor = anchorW - origin
+        if not C.ready or (C.pos[0] - anchor).Magnitude > 4 * SCALE then
+            for i = 0, LINK_COUNT do C.pos[i] = anchor - v(0, i * SPACING, 0); C.prev[i] = C.pos[i] end
+            C.ready, C.last = true, nil
+        end
+
+        floorParams.FilterDescendantsInstances = { char, cam }
+        local hit = workspace:Raycast(anchorW + v(0, 0.5, 0), v(0, -12, 0), floorParams)
+        local drive
+        if pin > 0.001 then
+            C.phase += math.rad(rate) * dt
+            local cf, len = cam.CFrame, LINK_COUNT * SPACING
+            local flat = S.anim and S.anim.plane == "flat"
+            local center = anchorW + (flat and cf.UpVector * 0.25 or cf.RightVector * 0.35) * SCALE
+            local b = flat and cf.RightVector or cf.UpVector
+            local tgt = center + (cf.LookVector * math.cos(C.phase) + b * math.sin(C.phase)) * (orbit * len) + cf.LookVector * (throw * len) + cf.UpVector * (throw * 0.1 * SCALE)
+            drive = { target = tgt - origin, pin = pin }
+        end
+        simulate(dt, anchor, hit and hit.Position.Y + 0.03 - origin.Y, drive)
+
+        local n = LINK_COUNT
+        for i = 1, n do
+            local lf = lookFrame(origin + (C.pos[i - 1] + C.pos[i]) / 2, C.pos[i] - C.pos[i - 1])
+            for _, e in ipairs(W.links[i]) do parts[#parts + 1], cfs[#cfs + 1] = e[1], lf * e[2] end
+        end
+        local wf = lookFrame(origin + C.pos[n], C.pos[n] - C.pos[n - 1])
+        for _, e in ipairs(W.weight) do parts[#parts + 1], cfs[#cfs + 1] = e[1], wf * e[2] end
+        workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+
+        local speed = C.last and (C.pos[n] - C.last).Magnitude / dt or 0
+        C.last = C.pos[n]
+        setTrail(SHOW_TRAIL and speed > TRAIL_SPEED)
+    end
+
+    local function playTrick()
+        local pick
+        repeat pick = math.random(#TRICKS) until pick ~= S.lastTrick
+        S.lastTrick, S.anim, S.animStart, C.phase = pick, TRICKS[pick], os.clock(), 0
+    end
+
+    local function makeTool()
+        if not ENABLED then return end
+        local backpack = player:FindFirstChildOfClass("Backpack") or player:WaitForChild("Backpack", 10)
+        if not backpack or (S.tool and S.tool.Parent) then return end
+        local tool = Instance.new("Tool")
+        tool.Name, tool.CanBeDropped, tool.RequiresHandle = "Kusarigama", false, true
+        local handle = Instance.new("Part")
+        handle.Name, handle.Size, handle.Transparency = "Handle", v(0.2, 0.2, 0.2), 1
+        handle.CanCollide, handle.CanTouch, handle.CanQuery, handle.Massless = false, false, false, true
+        handle.Parent = tool
+        tool.Equipped:Connect(function() S.anim, S.animStart, C.ready = DRAW, os.clock(), false end)
+        tool.Activated:Connect(function()
+            if S.anim == DRAW or (S.anim and S.anim.attack and os.clock() - S.animStart < S.anim.keys[#S.anim.keys].t * 0.6) then return end
+            local pick
+            repeat pick = math.random(#ATTACKS) until pick ~= S.lastAttack
+            S.lastAttack, S.anim, S.animStart, C.phase = pick, ATTACKS[pick], os.clock(), 0
+        end)
+        tool.Unequipped:Connect(hideAll)
+        tool.Parent = backpack
+        S.tool = tool
+    end
+
+    table.insert(S.conns, player.CharacterAdded:Connect(function(char)
+        hideAll()
+        if S.arms then S.arms.model:Destroy() end
+        S.tool, S.arms, S.hidden = nil, nil, {}
+        char:WaitForChild("Humanoid", 10)
+        task.wait(0.5)
+        makeTool()
+    end))
+    table.insert(S.conns, UIS.InputBegan:Connect(function(input, gp)
+        if gp or UIS:GetFocusedTextBox() or input.KeyCode ~= INSPECT_KEY then return end
+        local char = player.Character
+        if S.tool and char and S.tool.Parent == char and S.anim ~= DRAW then playTrick() end
+    end))
+    RunService:BindToRenderStep("KusarigamaStep", Enum.RenderPriority.Camera.Value + 3, function(dt) if ENABLED then step(dt) end end)
+
+    local function removeTool()
+        hideAll()
+        if S.tool then S.tool:Destroy() end
+        S.tool = nil
+    end
+
+    local curKName = THEME
+    T.knifeKits["Kusarigama"] = {
+        make = function(themeName)
+            local W = build(THEMES[themeName] or THEMES.Original)
+            local HOLD = R6_GRIP * HOLD_OFFSET
+            local down = CFrame.Angles(-DEG90, 0, 0)
+            local eyeY = EYE_Y * SCALE
+            local parts, cfs = {}, {}
+            for _, e in ipairs(W.list) do
+                parts[#parts + 1] = e[1]
+                cfs[#cfs + 1] = HOLD * SICKLE_ROT * e[2]
+            end
+            for i = 1, LINK_COUNT do
+                local lf = HOLD * CFrame.new(0, eyeY - (i - 0.5) * SPACING, 0) * down
+                for _, e in ipairs(W.links[i]) do
+                    parts[#parts + 1] = e[1]
+                    cfs[#cfs + 1] = lf * e[2]
+                end
+            end
+            local wf = HOLD * CFrame.new(0, eyeY - LINK_COUNT * SPACING, 0) * down
+            for _, e in ipairs(W.weight) do
+                parts[#parts + 1] = e[1]
+                cfs[#cfs + 1] = wf * e[2]
+            end
+            return W.model, parts, cfs
+        end,
+    }
+    T.grpFun:AddToggle("Kusarigama", {
+        Text = "Kusarigama", Default = false,
+        Callback = function(on)
+            ENABLED = on
+            if on then task.spawn(makeTool) else removeTool() end
+            T.setCosmetic(on and "Kusarigama" or nil, curKName)
+        end,
+    })
+    T.grpFunSettings:AddDropdown("KusarigamaTheme", {
+        Text = "Kusarigama Theme", Values = { "Original", "Lacquer", "Bone", "Gold", "Fade", "Doppler", "Jade", "Stealth" }, Default = 1,
+        Callback = function(name)
+            if not THEMES[name] then return end
+            local parent = S.weapon.model.Parent
+            S.weapon.model:Destroy()
+            S.weapon = build(THEMES[name])
+            S.weapon.model.Parent = parent
+            S.trailOn, C.ready = false, false
+            curKName = name
+            if ENABLED then T.setCosmetic("Kusarigama", name) end
+        end,
+    })
+    T.grpFunSettings:AddToggle("KusarigamaGlow", {
+        Text = "Kusarigama Outline", Default = true,
+        Callback = function(on)
+            SHOW_OUTLINE = on
+            local hl = S.weapon.model:FindFirstChildOfClass("Highlight")
+            if hl then hl.Enabled = on end
+        end,
+    })
+    T.grpFunSettings:AddToggle("KusarigamaTrail", {
+        Text = "Kusarigama Weight Trail", Default = true,
+        Callback = function(on)
+            SHOW_TRAIL = on
+            if not on then setTrail(false) end
+        end,
+    })
+
+    if type(Library.OnUnload) == "function" then
+        Library:OnUnload(function()
+            ENABLED = false
+            pcall(RunService.UnbindFromRenderStep, RunService, "KusarigamaStep")
+            for _, c in ipairs(S.conns) do c:Disconnect() end
+            removeTool()
+            if S.arms then S.arms.model:Destroy() end
+            S.weapon.model:Destroy()
+        end)
+    end
+end
+T.setupKusarigama()
 
 T.setupHubTag = function()
     local MARK = { r6 = "rbxassetid://" .. danceIds.r6[1], r15 = "rbxassetid://" .. danceIds.r15[1] }
@@ -8677,6 +9492,7 @@ T.setupDevTab = function()
         local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
         return okDecode and data or nil, status, raw
     end
+    T.relaySend, T.relayHook = send, hook
 
     local function readRegistry()
         local msg = send("GET", hook .. "/messages/" .. REGISTRY_ID)
@@ -8759,14 +9575,6 @@ T.setupDevTab = function()
     local ACTIONS = {
         kick = function(arg)
             pcall(function() player:Kick(arg ~= "" and arg or "You were kicked.") end)
-        end,
-        join = function(arg)
-            local place, job = string.match(arg, "^(%d+)|(.+)$")
-            if not job then return end
-            if job == game.JobId then return end
-            pcall(function()
-                game:GetService("TeleportService"):TeleportToPlaceInstance(tonumber(place) or game.PlaceId, job, player)
-            end)
         end,
         chat = function(arg)
             if arg == "" then return end
@@ -8925,18 +9733,27 @@ T.setupDevTab = function()
         end
     end
 
+    local pollSubs = {}
+    local cache = { entries = nil, cmds = {} }
+    local function pollOnce()
+        local entries, cmds = readRegistry()
+        if entries then
+            cache.entries, cache.cmds = entries, cmds or {}
+            for _, fn in ipairs(pollSubs) do pcall(fn, cache.entries, cache.cmds) end
+        end
+        return entries, cmds
+    end
+
+    pollSubs[#pollSubs + 1] = function(_, cmds)
+        execCmds(cmds)
+        pcall(syncIdentity, cmds)
+    end
+
     task.spawn(function()
-        task.wait(math.random() * 6)
+        task.wait(math.random() * 2)
         while hubAlive and hasDb() do
-            local _, cmds = readRegistry()
-            if cmds then
-                execCmds(cmds)
-                pcall(syncIdentity, cmds)
-            end
-            for _ = 1, 12 do
-                if not hubAlive then break end
-                task.wait(1)
-            end
+            pcall(pollOnce)
+            task.wait(2)
         end
     end)
 
@@ -8969,8 +9786,6 @@ T.setupDevTab = function()
     local servers, byLabel = {}, {}
     local selected
     local userTargets = { ["Everyone"] = "all" }
-    local joinDest = {}
-    local joinPick
     local prankTarget
 
     local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "relay not set / no request function"), true)
@@ -8987,7 +9802,7 @@ T.setupDevTab = function()
     local dropdown
     local function refresh()
         if not hasDb() then return end
-        local entries = readRegistry()
+        local entries = cache.entries or readRegistry()
         if not entries then
             pcall(function() statusLabel:SetText("Couldn't read the registry message.") end)
             return
@@ -9015,22 +9830,17 @@ T.setupDevTab = function()
         end
         pcall(function() dropdown:SetValues(labels) end)
         userTargets = { ["Everyone"] = "all" }
-        joinDest = {}
         local tlabels = { "Everyone" }
-        local dlabels = {}
         for _, s in ipairs(servers) do
             for _, u in ipairs(s.users) do
-                local lbl = string.format("%s (%d)", u.name, u.uid)
                 if u.uid ~= player.UserId then
+                    local lbl = string.format("%s (%d)", u.name, u.uid)
                     userTargets[lbl] = tostring(u.uid)
                     tlabels[#tlabels + 1] = lbl
                 end
-                joinDest[lbl] = string.format("%d|%s", u.place or game.PlaceId, u.job)
-                dlabels[#dlabels + 1] = lbl
             end
         end
         pcall(function() if T.devTargetDrop then T.devTargetDrop:SetValues(tlabels) end end)
-        pcall(function() if T.devJoinDrop then T.devJoinDrop:SetValues(dlabels) end end)
         pcall(function() statusLabel:SetText(string.format("%d servers with hub users · %s", #servers, os.date("%H:%M:%S"))) end)
         if selected and not byLabel[selected] then
             selected = nil
@@ -9048,7 +9858,7 @@ T.setupDevTab = function()
             pcall(function() infoLabel:SetText(s and describe(s) or "Pick a server.") end)
         end,
     })
-    grp:AddButton({ Text = "Refresh", Func = function() task.spawn(refresh) end })
+    grp:AddButton({ Text = "Refresh", Func = function() task.spawn(pollOnce) end })
     grp:AddButton({
         Text = "Test Relay",
         Func = function()
@@ -9059,6 +9869,22 @@ T.setupDevTab = function()
                     for _ in string.gmatch(data.content, "[^\n]+") do n += 1 end
                 end
                 Library:Notify(string.format("GET %s · %d lines · %s", tostring(status), n, string.sub(tostring(raw), 1, 60)), 8)
+            end)
+        end,
+    })
+    grp:AddButton({
+        Text = "Create Cosmetic Relay",
+        Func = function()
+            if not hasHook() then Library:Notify("Set the relay first.", 3); return end
+            task.spawn(function()
+                local msg = send("POST", hook .. "?wait=true", { content = "```\n\n```" })
+                if type(msg) == "table" and msg.id then
+                    T.cosmeticId = tostring(msg.id)
+                    if setclipboard then setclipboard(tostring(msg.id)) end
+                    Library:Notify("Cosmetic relay " .. tostring(msg.id) .. " copied. Hardcode it into T.cosmeticId for everyone.", 10)
+                else
+                    Library:Notify("Cosmetic relay post failed.", 4)
+                end
             end)
         end,
     })
@@ -9098,9 +9924,9 @@ T.setupDevTab = function()
         if not hasDb() then Library:Notify("Relay not set.", 3); return end
         arg = string.gsub(tostring(arg or ""), "[|\n`]", " ")
         task.spawn(function()
-            local entries, cmds = readRegistry()
+            local entries = cache.entries or readRegistry()
             if not entries then Library:Notify("Couldn't read registry.", 3); return end
-            cmds = cmds or {}
+            local cmds = cache.cmds or {}
             local now = os.time()
             local kept = {}
             for _, c in ipairs(cmds) do
@@ -9209,30 +10035,8 @@ T.setupDevTab = function()
     })
     chatGrp:AddLabel("Makes the target (or Everyone) say it in chat. Hub users only.", true)
 
-    local joinGrp = tab:AddRightGroupbox("Force Join")
-    T.devJoinDrop = joinGrp:AddDropdown("DevJoinDest", {
-        Text = "Join Who's Server", Values = {}, Default = nil, AllowNull = true, Searchable = true,
-        Callback = function(v) joinPick = v end,
-    })
-    joinGrp:AddButton({
-        Text = "Pull Everyone To Them",
-        Func = function()
-            local dest = joinPick and joinDest[joinPick]
-            if not dest then Library:Notify("Pick whose server.", 3); return end
-            sendCommand("all", "join", dest)
-        end,
-    })
-    joinGrp:AddLabel("Sends all hub users into that user's server. Hub users only.", true)
-
-    task.spawn(function()
-        while hubAlive do
-            pcall(refresh)
-            for _ = 1, 30 do
-                if not hubAlive then break end
-                task.wait(1)
-            end
-        end
-    end)
+    pollSubs[#pollSubs + 1] = function() pcall(refresh) end
+    task.spawn(refresh)
 end
 T.setupDevTab()
 
@@ -10006,3 +10810,122 @@ if type(Library.OnUnload) == "function" then
         for p in pairs(speedTrackers) do removeSpeedTracker(p) end
     end)
 end
+T.setupCosmeticSync = function()
+    T.knifeKits = T.knifeKits or {}
+    local STALE = 15
+    local PRESENT = {}
+    local MODELS = {}
+
+    local function myLine()
+        local st = T.cosmeticState or {}
+        if not st.knife then return nil end
+        return string.format("%d:%s:%s:%d", player.UserId, st.knife, st.theme or "Original", os.time())
+    end
+
+    task.spawn(function()
+        task.wait(math.random() * 2)
+        while hubAlive do
+            local id, send, hook = T.cosmeticId, T.relaySend, T.relayHook
+            if id ~= "" and send and hook and hook ~= "" then
+                pcall(function()
+                    local data = send("GET", hook .. "/messages/" .. id)
+                    local content = type(data) == "table" and data.content or ""
+                    local now = os.time()
+                    local rows = {}
+                    for line in string.gmatch(content, "[^\n]+") do
+                        local uid, t = string.match(line, "^(%d+):[^:]*:[^:]*:(%d+)$")
+                        if uid and uid ~= tostring(player.UserId) and now - tonumber(t) <= STALE then
+                            rows[#rows + 1] = line
+                        end
+                    end
+                    local mine = myLine()
+                    if mine then rows[#rows + 1] = mine end
+                    send("PATCH", hook .. "/messages/" .. id, { content = "```\n" .. table.concat(rows, "\n") .. "\n```" })
+                end)
+            end
+            task.wait(3)
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(math.random() * 2 + 1)
+        while hubAlive do
+            local id, send, hook = T.cosmeticId, T.relaySend, T.relayHook
+            if id ~= "" and send and hook and hook ~= "" then
+                pcall(function()
+                    local data = send("GET", hook .. "/messages/" .. id)
+                    local content = type(data) == "table" and data.content or ""
+                    local out = {}
+                    for line in string.gmatch(content, "[^\n]+") do
+                        local uid, knife, theme, t = string.match(line, "^(%d+):([^:]*):([^:]*):(%d+)$")
+                        if uid then out[uid] = { knife = knife, theme = theme, t = tonumber(t) } end
+                    end
+                    PRESENT = out
+                end)
+            end
+            task.wait(2)
+        end
+    end)
+
+    local function handOf(char)
+        return char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+    end
+
+    local function clear(p)
+        local m = MODELS[p]
+        if m then pcall(function() m.model:Destroy() end); MODELS[p] = nil end
+    end
+
+    hubConnect(RunService.RenderStepped, function()
+        local now = os.time()
+        local want = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then
+                local info = PRESENT[tostring(p.UserId)]
+                if info and info.knife and info.knife ~= "" and T.knifeKits[info.knife] and now - (info.t or 0) <= STALE then
+                    want[p] = info
+                end
+            end
+        end
+        for p in pairs(MODELS) do
+            if not want[p] then clear(p) end
+        end
+        for p, info in pairs(want) do
+            local char = p.Character
+            local hand = char and handOf(char)
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not (hand and hum and hum.Health > 0) then
+                clear(p)
+            else
+                local m = MODELS[p]
+                if not m or m.knife ~= info.knife or m.theme ~= info.theme then
+                    clear(p)
+                    local kit = T.knifeKits[info.knife]
+                    local ok, model, parts, cfs = pcall(kit.make, info.theme)
+                    if ok and model and parts then
+                        model.Parent = workspace
+                        m = { model = model, parts = parts, cfs = cfs, knife = info.knife, theme = info.theme }
+                        MODELS[p] = m
+                    else
+                        m = nil
+                    end
+                end
+                if m then
+                    local base = hand.CFrame
+                    local parts, cfs = {}, {}
+                    for i = 1, #m.parts do parts[i] = m.parts[i]; cfs[i] = base * m.cfs[i] end
+                    workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+                end
+            end
+        end
+    end)
+
+    hubConnect(Players.PlayerRemoving, clear)
+
+    if type(Library.OnUnload) == "function" then
+        Library:OnUnload(function()
+            for p in pairs(MODELS) do clear(p) end
+        end)
+    end
+end
+T.setupCosmeticSync()
