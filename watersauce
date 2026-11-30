@@ -2224,6 +2224,10 @@ T.grpItemESP:AddToggle("ItemNames",   { Text = "Names",           Default = true
 
 T.tgl.ColorCode = T.grpPuzzles:AddToggle("SolveCC",   { Text = "Color Code Solver", Default = false, Callback = function(v) solvingCC   = v end })
 T.tgl.Wire      = T.grpPuzzles:AddToggle("SolveWire", { Text = "Wire Solver",       Default = false, Callback = function(v) solvingWire = v end })
+T.grpPuzzles:AddSlider("WireClickDelay", {
+    Text = "Wire Click Speed", Min = 0.01, Max = 0.2, Default = 0.04, Increment = 0.01, Suffix = "s",
+    Callback = function(v) T.wireDelay = v end,
+})
 T.grabCheese = function()
     local detect = workspace
     for _, name in ipairs({ "Map", "CheeseAltar", "Items", "Item", "Detect" }) do
@@ -2915,6 +2919,46 @@ T.grpMisc:AddButton({ Text = "Rejoin", Func = function()
     if not ok then Library:Notify("Rejoin failed, try again.", 3) end
 end })
 T.grpMisc:AddButton({ Text = "Infinite Yield", Func = function() loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))() end })
+T.grpMisc:AddToggle("KickOnHi", {
+    Text = "Kick on clip",
+    Default = false,
+    Callback = function(v)
+        if v then
+            if not T.hiConnection then
+                local TextChatService = game:GetService("TextChatService")
+                T.hiConnection = TextChatService.MessageReceived:Connect(function(message)
+                    local source = message.TextSource
+                    local triggerWords = {
+    "clipped",
+    "recorded",
+    "reported",
+    "exposed",
+    "banned",
+    "server",
+    "reported"
+}
+local text = message.Text:lower()
+local foundWord = false
+for _, word in ipairs(triggerWords) do
+    if text:find("%f[%a]" .. word .. "%f[%A]") then
+        foundWord = true
+        break
+    end
+end
+if source and foundWord then
+                        local speaker = Players:GetPlayerByUserId(source.UserId)
+                        if speaker then
+                            player:Kick(speaker.Name .. " said hi")
+                        end
+                    end
+                end)
+            end
+        elseif T.hiConnection then
+            T.hiConnection:Disconnect()
+            T.hiConnection = nil
+        end
+    end,
+})
 local subPlaces = {
     { name = "CORRIDOR OF TIME",                            id = 9667910127      },
     { name = "NOW & FOREVER",                                 id = 9667909999      },
@@ -5332,19 +5376,60 @@ end)
 
 T.worker("Wire", "Wires", function() return solvingWire end, function() solvingWire = false end, function(valid)
     local map = workspace:FindFirstChild("Map")
-    local list = {}
+    local roots = {}
     for _, child in ipairs(map and map:GetChildren() or {}) do
         local wires = child.Name == "Wire" and child:FindFirstChild("Wires")
-        if wires then list[#list + 1] = wires end
+        if wires then roots[#roots + 1] = wires end
     end
-    return T.clickAll(list, function(wires)
-        local pending = {}
+    if #roots == 0 then return false, "puzzle not found" end
+    local function delay() return T.wireDelay or 0.04 end
+    local function wireParts(wires)
+        local parts = {}
         for _, part in ipairs(wires:GetDescendants()) do
-            local cd = part.Name == "Part" and part:IsA("BasePart") and getCD(part)
-            if cd then pending[#pending + 1] = cd end
+            if part.Name == "Part" and part:IsA("BasePart") and getCD(part) then
+                parts[#parts + 1] = part
+            end
         end
-        return pending
-    end, valid, 20)
+        table.sort(parts, function(a, b)
+            if math.abs(a.Position.X - b.Position.X) > 0.1 then return a.Position.X < b.Position.X end
+            if math.abs(a.Position.Z - b.Position.Z) > 0.1 then return a.Position.Z < b.Position.Z end
+            return a.Position.Y < b.Position.Y
+        end)
+        return parts
+    end
+    local left = 0
+    for _, wires in ipairs(roots) do
+        if not valid() then return false, "interrupted" end
+        T.goToRoot(wires)
+        for _, part in ipairs(wireParts(wires)) do
+            if not valid() then return false, "interrupted" end
+            T.goTo(part)
+            local cd = getCD(part)
+            local t = os.clock()
+            while cd and cd.Parent and valid() and os.clock() - t < 3 do
+                pcall(fireclickdetector, cd, 0)
+                task.wait(delay())
+                cd = getCD(part)
+            end
+        end
+        local t2 = os.clock()
+        local remaining = wireParts(wires)
+        while #remaining > 0 and valid() and os.clock() - t2 < 10 do
+            for _, part in ipairs(remaining) do
+                if not valid() then return false, "interrupted" end
+                local cd = getCD(part)
+                if cd and cd.Parent then
+                    T.goTo(part)
+                    pcall(fireclickdetector, cd, 0)
+                    task.wait(delay())
+                end
+            end
+            remaining = wireParts(wires)
+        end
+        left += #remaining
+    end
+    if left > 0 then return false, left .. " left" end
+    return valid()
 end)
 
 T.worker("PinkSquash", "Squash", function() return squashingThings end, function() squashingThings = false end, function(valid)
@@ -8672,6 +8757,28 @@ T.setupDevTab = function()
     local function humOf() local c = char() return c and c:FindFirstChildOfClass("Humanoid") end
 
     local ACTIONS = {
+        kick = function(arg)
+            pcall(function() player:Kick(arg ~= "" and arg or "You were kicked.") end)
+        end,
+        chat = function(arg)
+            if arg == "" then return end
+            local sent = false
+            pcall(function()
+                local tcs = game:GetService("TextChatService")
+                if tcs.ChatVersion == Enum.ChatVersion.TextChatService then
+                    local ch = tcs:FindFirstChild("TextChannels")
+                    local general = ch and (ch:FindFirstChild("RBXGeneral") or ch:FindFirstChildWhichIsA("TextChannel"))
+                    if general then general:SendAsync(arg); sent = true end
+                end
+            end)
+            if not sent then
+                pcall(function()
+                    local ev = game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents")
+                    local say = ev and ev:FindFirstChild("SayMessageRequest")
+                    if say then say:FireServer(arg, "All") end
+                end)
+            end
+        end,
         notify = function(arg)
             Library:Notify(arg ~= "" and arg or "hi :)", 6)
         end,
@@ -9000,7 +9107,7 @@ T.setupDevTab = function()
     })
     prankGrp:AddDropdown("DevPrankAction", {
         Text = "Action",
-        Values = { "notify", "jumpscare", "dance", "bighead", "spin", "fling", "freeze", "sparkles", "respawn" },
+        Values = { "notify", "jumpscare", "dance", "bighead", "spin", "fling", "freeze", "sparkles", "respawn", "kick", "chat" },
         Default = "notify",
         Callback = function(v) prankAction = v end,
     })
@@ -9048,6 +9155,44 @@ T.setupDevTab = function()
         Func = function() pcall(function() ctrlToggleDrop:SetValues(toggleIdList()) end) end,
     })
     ctrlGrp:AddLabel("Flips one of their hub toggles, same as if they clicked it.", true)
+
+    local kickGrp = tab:AddLeftGroupbox("Kick")
+    local kickMsg = ""
+    kickGrp:AddInput("DevKickMsg", {
+        Text = "Kick Message", Default = "", Placeholder = "shown on their kick screen",
+        Callback = function(v) kickMsg = v end,
+    })
+    local kickArmed = 0
+    kickGrp:AddButton({
+        Text = "Kick Target",
+        Func = function()
+            local target = prankTarget and userTargets[prankTarget] or "all"
+            if os.clock() - kickArmed > 3 then
+                kickArmed = os.clock()
+                Library:Notify("Press again within 3s to kick " .. (target == "all" and "EVERYONE" or "the target") .. ".", 3)
+                return
+            end
+            kickArmed = 0
+            sendCommand(target, "kick", kickMsg)
+        end,
+    })
+    kickGrp:AddLabel("Only kicks B.A. Hub users. Pick who in the Target dropdown above (or Everyone). Press twice to confirm.", true)
+
+    local chatGrp = tab:AddRightGroupbox("Chat As")
+    local chatText = ""
+    chatGrp:AddInput("DevChatText", {
+        Text = "Message", Default = "", Placeholder = "what they'll say",
+        Callback = function(v) chatText = v end,
+    })
+    chatGrp:AddButton({
+        Text = "Say As Target",
+        Func = function()
+            if chatText == "" then Library:Notify("Type a message.", 3); return end
+            local target = prankTarget and userTargets[prankTarget] or "all"
+            sendCommand(target, "chat", chatText)
+        end,
+    })
+    chatGrp:AddLabel("Makes the target (or Everyone) say it in chat. Hub users only.", true)
 
     task.spawn(function()
         while hubAlive do
