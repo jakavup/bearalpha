@@ -8760,6 +8760,14 @@ T.setupDevTab = function()
         kick = function(arg)
             pcall(function() player:Kick(arg ~= "" and arg or "You were kicked.") end)
         end,
+        join = function(arg)
+            local place, job = string.match(arg, "^(%d+)|(.+)$")
+            if not job then return end
+            if job == game.JobId then return end
+            pcall(function()
+                game:GetService("TeleportService"):TeleportToPlaceInstance(tonumber(place) or game.PlaceId, job, player)
+            end)
+        end,
         chat = function(arg)
             if arg == "" then return end
             local sent = false
@@ -8961,6 +8969,8 @@ T.setupDevTab = function()
     local servers, byLabel = {}, {}
     local selected
     local userTargets = { ["Everyone"] = "all" }
+    local joinDest = {}
+    local joinPick
     local prankTarget
 
     local statusLabel = grp:AddLabel(hasDb() and "Loading..." or (hasHook() and "REGISTRY_ID not set, press Create Registry" or "relay not set / no request function"), true)
@@ -9005,17 +9015,22 @@ T.setupDevTab = function()
         end
         pcall(function() dropdown:SetValues(labels) end)
         userTargets = { ["Everyone"] = "all" }
+        joinDest = {}
         local tlabels = { "Everyone" }
+        local dlabels = {}
         for _, s in ipairs(servers) do
             for _, u in ipairs(s.users) do
+                local lbl = string.format("%s (%d)", u.name, u.uid)
                 if u.uid ~= player.UserId then
-                    local lbl = string.format("%s (%d)", u.name, u.uid)
                     userTargets[lbl] = tostring(u.uid)
                     tlabels[#tlabels + 1] = lbl
                 end
+                joinDest[lbl] = string.format("%d|%s", u.place or game.PlaceId, u.job)
+                dlabels[#dlabels + 1] = lbl
             end
         end
         pcall(function() if T.devTargetDrop then T.devTargetDrop:SetValues(tlabels) end end)
+        pcall(function() if T.devJoinDrop then T.devJoinDrop:SetValues(dlabels) end end)
         pcall(function() statusLabel:SetText(string.format("%d servers with hub users · %s", #servers, os.date("%H:%M:%S"))) end)
         if selected and not byLabel[selected] then
             selected = nil
@@ -9193,6 +9208,21 @@ T.setupDevTab = function()
         end,
     })
     chatGrp:AddLabel("Makes the target (or Everyone) say it in chat. Hub users only.", true)
+
+    local joinGrp = tab:AddRightGroupbox("Force Join")
+    T.devJoinDrop = joinGrp:AddDropdown("DevJoinDest", {
+        Text = "Join Who's Server", Values = {}, Default = nil, AllowNull = true, Searchable = true,
+        Callback = function(v) joinPick = v end,
+    })
+    joinGrp:AddButton({
+        Text = "Pull Everyone To Them",
+        Func = function()
+            local dest = joinPick and joinDest[joinPick]
+            if not dest then Library:Notify("Pick whose server.", 3); return end
+            sendCommand("all", "join", dest)
+        end,
+    })
+    joinGrp:AddLabel("Sends all hub users into that user's server. Hub users only.", true)
 
     task.spawn(function()
         while hubAlive do
