@@ -1607,6 +1607,48 @@ T.reach = function(part, done, seconds)
     return done()
 end
 
+T.topOf = function(part)
+    local cf, s = part.CFrame, part.Size
+    local up = math.abs(cf.RightVector.Y) * s.X / 2 + math.abs(cf.UpVector.Y) * s.Y / 2 + math.abs(cf.LookVector.Y) * s.Z / 2
+    return part.Position.Y + up
+end
+
+T.standHeight = function()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp then return 3 end
+    if hum.RigType == Enum.HumanoidRigType.R15 then return hum.HipHeight + hrp.Size.Y / 2 end
+    return 3
+end
+
+T.stomp = function(part, done, seconds)
+    local char = player.Character
+    local feet = {}
+    for _, n in ipairs({ "LeftFoot", "RightFoot", "Left Leg", "Right Leg" }) do
+        local f = char and char:FindFirstChild(n)
+        if f then feet[#feet + 1] = f end
+    end
+    local t = os.clock()
+    while os.clock() - t < seconds and not done() and part:IsDescendantOf(workspace) do
+        local hrp = T.alive()
+        if not hrp then break end
+        local p = part.Position
+        hrp.CFrame = CFrame.new(p.X, T.topOf(part) + T.standHeight() + 1.5, p.Z) * hrp.CFrame.Rotation
+        hrp.AssemblyLinearVelocity = Vector3.new(0, -40, 0)
+        for _ = 1, 4 do
+            RunService.Heartbeat:Wait()
+            if done() then break end
+        end
+        for _, f in ipairs(feet) do pcall(firetouchinterest, f, part, 0) end
+        pcall(firetouchinterest, hrp, part, 0)
+        RunService.Heartbeat:Wait()
+        for _, f in ipairs(feet) do pcall(firetouchinterest, f, part, 1) end
+        pcall(firetouchinterest, hrp, part, 1)
+    end
+    return done()
+end
+
 T.cdPart = function(cd)
     local parent = cd.Parent
     if not parent then return nil end
@@ -4027,20 +4069,41 @@ do
     V.matSaved = setmetatable({}, { __mode = "k" })
     V.matTouched = {}
 
-    function V.applyMat(model, color, mat)
+    V.MAT_RATE = 1 / 20
+    V.lastMatTick = 0
+    V.partCache = setmetatable({}, { __mode = "k" })
+
+    function V.bodyParts(model, now)
+        local c = V.partCache[model]
+        if c and now - c.t < 1 then return c.list end
+        local list = {}
         for _, d in ipairs(model:GetDescendants()) do
             if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and not d:FindFirstAncestorOfClass("Tool") then
-                if V.matSaved[d] == nil then
-                    V.matSaved[d] = { Material = d.Material, Color = d.Color, Transparency = d.Transparency }
+                list[#list + 1] = d
+            end
+        end
+        V.partCache[model] = { t = now, list = list }
+        return list
+    end
+
+    function V.applyMat(model, color, mat, now)
+        for _, d in ipairs(V.bodyParts(model, now)) do
+            if d.Parent then
+                local saved = V.matSaved[d]
+                if saved == nil then
+                    saved = { Material = d.Material, Color = d.Color, Transparency = d.Transparency }
+                    V.matSaved[d] = saved
                 end
                 V.matTouched[d] = true
                 if d.Material ~= mat then d.Material = mat end
-                d.Color = color
-                if V.matSaved[d].Transparency >= 0.98 then
-                    d.Transparency = V.enemyMatAlpha + 0.2
-                elseif d.Transparency ~= V.enemyMatAlpha and V.enemyMatAlpha > 0 then
-                    d.Transparency = V.enemyMatAlpha
+                if d.Color ~= color then d.Color = color end
+                local want
+                if saved.Transparency >= 0.98 then
+                    want = V.enemyMatAlpha + 0.2
+                elseif V.enemyMatAlpha > 0 then
+                    want = V.enemyMatAlpha
                 end
+                if want and d.Transparency ~= want then d.Transparency = want end
             end
         end
     end
@@ -4108,43 +4171,78 @@ do
     end
 
     V.proxies = {}
-    V.PROXY_PARTS = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg",
-        "UpperTorso", "LowerTorso", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }
+    V.R6_BODY = { size = Vector3.new(4, 5, 1.2), offset = CFrame.new(0, -0.5, 0) }
+
+    function V.proxySources(char)
+        local list = {}
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and not d:FindFirstAncestorOfClass("Tool") then
+                list[#list + 1] = d
+            end
+        end
+        return list
+    end
+
+    function V.proxyPart(model, size)
+        local part = Instance.new("Part")
+        part.Size = size
+        part.Transparency = 0.99
+        part.Anchored = true
+        part.CanCollide = false
+        part.CanTouch = false
+        part.CanQuery = false
+        part.CastShadow = false
+        part.Parent = model
+        return part
+    end
+
+    function V.proxySync(px)
+        for _, e in ipairs(px.links) do
+            if e.src.Parent then e.part.CFrame = e.src.CFrame * e.offset end
+        end
+    end
+
+    function V.proxyStale(px, char)
+        if not px.model.Parent then return true end
+        for _, e in ipairs(px.links) do
+            if not e.src.Parent or not e.src:IsDescendantOf(char) then return true end
+        end
+        local n = #V.proxySources(char)
+        return px.fallback ~= (n == 0) or (not px.fallback and n ~= #px.links)
+    end
 
     function V.proxyFor(char)
         local px = V.proxies[char]
-        if px and px.Parent then return px end
+        if px and not V.proxyStale(px, char) then
+            V.proxySync(px)
+            return px.model
+        end
+        if px then pcall(function() px.model:Destroy() end) end
         local model = Instance.new("Model")
         model.Name = HttpService:GenerateGUID(false)
-        for _, name in ipairs(V.PROXY_PARTS) do
-            local src = char:FindFirstChild(name)
-            if src and src:IsA("BasePart") then
-                local part = Instance.new("Part")
-                part.Size = src.Size
-                part.CFrame = src.CFrame
-                part.Transparency = 0.99
-                part.CanCollide = false
-                part.CanTouch = false
-                part.CanQuery = false
-                part.Massless = true
-                part.CastShadow = false
-                part.Anchored = false
-                part.Parent = model
-                local w = Instance.new("WeldConstraint")
-                w.Part0 = src
-                w.Part1 = part
-                w.Parent = part
+        local links = {}
+        local sources = V.proxySources(char)
+        if #sources > 0 then
+            for _, src in ipairs(sources) do
+                links[#links + 1] = { src = src, part = V.proxyPart(model, src.Size), offset = CFrame.identity }
+            end
+        else
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                links[1] = { src = hrp, part = V.proxyPart(model, V.R6_BODY.size), offset = V.R6_BODY.offset }
             end
         end
+        px = { model = model, links = links, fallback = #sources == 0 }
+        V.proxySync(px)
         model.Parent = workspace
-        V.proxies[char] = model
+        V.proxies[char] = px
         return model
     end
 
     function V.dropProxies(keep)
-        for char, model in pairs(V.proxies) do
+        for char, px in pairs(V.proxies) do
             if not (keep and keep[char]) or not char.Parent then
-                pcall(function() model:Destroy() end)
+                pcall(function() px.model:Destroy() end)
                 V.proxies[char] = nil
             end
         end
@@ -4158,7 +4256,11 @@ do
     function V.enemyStep(now)
         local want = {}
         local proxyKeep = {}
-        V.matTouched = {}
+        local matTick = now - V.lastMatTick >= V.MAT_RATE
+        if matTick then
+            V.lastMatTick = now
+            V.matTouched = {}
+        end
         if V.chamsOn then
             local origin = V.origin()
             local budget = V.budget - (V.selfOn and 1 or 0) - (V.itemOn and V.itemCount or 0)
@@ -4210,7 +4312,7 @@ do
                 local visC = V.tone(baseCol, now)
                 local hidC = V.tone(V.hidColor, now)
                 local mat = V.selfMaterials[V.enemyMat]
-                if mat then V.applyMat(target, visC, mat) end
+                if mat and matTick then V.applyMat(target, visC, mat, now) end
                 if V.layered then
                     V.paint(entry.main, hidC, V.style, V.alpha, pulse)
                     V.paint(entry.over, visC, V.style, V.alpha, pulse)
@@ -4225,7 +4327,7 @@ do
                 V.cham[p] = nil
             end
         end
-        V.restoreMats()
+        if matTick then V.restoreMats() end
         V.dropProxies(proxyKeep)
     end
 
@@ -4299,15 +4401,15 @@ do
         V.paint(V.selfCham, color, V.style, V.alpha, V.pulseFactor(now))
         local mat = V.selfMaterials[V.selfMaterial]
         if mat then
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and not d:FindFirstAncestorOfClass("Tool") then
-                    local saved = V.selfSaved[d]
-                    if not saved then
-                        saved = { Color = d.Color, Material = d.Material }
-                        V.selfSaved[d] = saved
+            if now - (V.lastSelfTick or 0) < V.MAT_RATE then return end
+            V.lastSelfTick = now
+            for _, d in ipairs(V.bodyParts(char, now)) do
+                if d.Parent then
+                    if not V.selfSaved[d] then
+                        V.selfSaved[d] = { Color = d.Color, Material = d.Material }
                     end
-                    d.Color = color
-                    d.Material = mat
+                    if d.Color ~= color then d.Color = color end
+                    if d.Material ~= mat then d.Material = mat end
                 end
             end
         elseif next(V.selfSaved) then
@@ -5410,10 +5512,7 @@ T.worker("PinkSquash", "Squash", function() return squashingThings end, function
             local function halt() return done() or not valid() end
             for _ = 1, 3 do
                 if halt() then break end
-                T.reach(part, halt, 0.8)
-                if not halt() then
-                    T.moveTo(part.Position + Vector3.new(0, 4, 0), 0.4)
-                end
+                T.stomp(part, halt, 1.2)
             end
             if done() then squashed += 1 end
         else
