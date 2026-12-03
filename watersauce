@@ -366,10 +366,11 @@ local Library
 do
     local libs = {
         Serif = "https://raw.githubusercontent.com/jakavup/didactic-robot/refs/heads/main/serif",
+        Glass = "https://raw.githubusercontent.com/jakavup/didactic-robot/refs/heads/main/wow%20this%20glass%20really%20hurts",
         ASCII = "https://raw.githubusercontent.com/jakavup/didactic-robot/refs/heads/main/VIBECODING%20yeAHH",
         Obsidian = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua",
     }
-    local FALLBACK = { "Serif", "ASCII", "Obsidian" }
+    local FALLBACK = { "Serif", "Glass", "ASCII", "Obsidian" }
 
     local choice = "Serif"
     pcall(function()
@@ -1457,6 +1458,7 @@ local Window = Library:CreateWindow({
     ToggleKeybind = Enum.KeyCode.RightControl,
     Center        = true,
     AutoShow      = true,
+    MobileButton  = false,
 })
 
 Library:Notify("B.A. HUB loaded.", 3)
@@ -2527,6 +2529,10 @@ T.grpMasteryFarm:AddSlider("BearFarmDelay", {
     Text = "Attack Delay", Min = 0, Max = 2, Default = 0.1, Increment = 0.05,
     Callback = function(v) bearFarm.delay = v end,
 })
+T.grpLoneHouse:AddSlider("SmokeDelay", {
+    Text = "Smoke Click Delay", Min = 0, Max = 0.5, Default = 0.05, Increment = 0.01, Suffix = "s",
+    Callback = function(v) smokeDelay = v end,
+})
 T.grpBadges:AddButton({
     Text = "Ghost Skin",
     Func = function()
@@ -2821,7 +2827,7 @@ T.grpMisc:AddButton({
     end,
 })
 T.grpMisc:AddDropdown("UILibrary", {
-    Text = "UI Theme", Values = { "Serif", "ASCII", "Obsidian" }, Default = Library.BAUIChoice or "Serif",
+    Text = "UI Theme", Values = { "Serif", "Glass", "ASCII", "Obsidian" }, Default = Library.BAUIChoice or "Serif",
     Callback = function(choice)
         if choice == Library.BAUIChoice then return end
         pcall(function()
