@@ -453,21 +453,38 @@ end
 local Library
 do
     local libs = {
+        Serif = "https://raw.githubusercontent.com/jakavup/didactic-robot/refs/heads/main/serif",
         ASCII = "https://raw.githubusercontent.com/jakavup/didactic-robot/refs/heads/main/VIBECODING%20yeAHH",
         Obsidian = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua",
     }
-    local choice = "ASCII"
+    local FALLBACK = { "Serif", "ASCII", "Obsidian" }
+
+    local choice = "Serif"
     pcall(function()
         if isfile and isfile("BAHub/ui.txt") then
             local saved = readfile("BAHub/ui.txt")
             if libs[saved] then choice = saved end
         end
     end)
-    local ok, lib = pcall(function() return loadstring(game:HttpGet(libs[choice]))() end)
-    if not ok or type(lib) ~= "table" then
-        choice = "ASCII"
-        lib = loadstring(game:HttpGet(libs.ASCII))()
+
+    local function tryLoad(name)
+        local ok, lib = pcall(function() return loadstring(game:HttpGet(libs[name]))() end)
+        if ok and type(lib) == "table" then return lib end
+        warn("[B.A. HUB] UI library '" .. name .. "' failed to load: " .. tostring(lib))
+        return nil
     end
+
+    local lib = tryLoad(choice)
+    if not lib then
+        for _, name in ipairs(FALLBACK) do
+            if name ~= choice then
+                lib = tryLoad(name)
+                if lib then choice = name; break end
+            end
+        end
+    end
+    assert(lib, "[B.A. HUB] no UI library could be loaded")
+
     local env = (getgenv and getgenv()) or _G
     local prev = env.BAHubLibrary
     if prev and prev ~= lib then
@@ -2588,6 +2605,16 @@ T.grpMasteryFarm:AddToggle("MasteryAvoidBear", {
     Callback = function(v) masteryAvoidBear = v end,
 })
 local bearFarm = { method = "Touch Aura", mapWide = true, radius = 300, delay = 0.1, lowestFirst = false }
+T.grpMasteryFarm:AddDropdown("BearFarmMethod", {
+    Text    = "Attack Method",
+    Values  = { "Touch Aura", "Teleport Hunt", "Pull To Me" },
+    Default = 1,
+    Callback = function(v) bearFarm.method = v end,
+})
+T.grpMasteryFarm:AddSlider("BearFarmDelay", {
+    Text = "Attack Delay", Min = 0, Max = 2, Default = 0.1, Increment = 0.05,
+    Callback = function(v) bearFarm.delay = v end,
+})
 T.grpBadges:AddButton({
     Text = "Ghost Skin",
     Func = function()
@@ -2882,7 +2909,7 @@ T.grpMisc:AddButton({
     end,
 })
 T.grpMisc:AddDropdown("UILibrary", {
-    Text = "UI Theme", Values = { "ASCII", "Obsidian" }, Default = Library.BAUIChoice or "ASCII",
+    Text = "UI Theme", Values = { "Serif", "ASCII", "Obsidian" }, Default = Library.BAUIChoice or "Serif",
     Callback = function(choice)
         if choice == Library.BAUIChoice then return end
         pcall(function()
