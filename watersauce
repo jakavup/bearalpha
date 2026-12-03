@@ -1739,6 +1739,7 @@ T.tabFarming   = Window:AddTab("Farming",      "sprout")
 T.tabPuzzles   = Window:AddTab("Puzzles",      "puzzle")
 T.tabBadges    = Window:AddTab("Badges",       "award")
 T.tabFun       = Window:AddTab("Fun",          "star")
+T.tabKnives    = Window:AddTab("Knives",       "swords")
 T.tabSubPlaces = Window:AddTab("SubPlaces",    "map")
 T.tabMisc      = Window:AddTab("Misc",         "wrench")
 
@@ -1759,6 +1760,8 @@ T.grpMasteryFarm      = T.tabFarming:AddLeftGroupbox("Mastery Farm")
 T.grpBadges           = T.tabBadges:AddLeftGroupbox("Halloween Badges")
 T.grpFun              = T.tabFun:AddLeftGroupbox("Fun")
 T.grpFunSettings      = T.tabFun:AddRightGroupbox("Settings")
+T.grpKnives           = T.tabKnives:AddLeftGroupbox("Knives")
+T.grpKnifeSettings    = T.tabKnives:AddRightGroupbox("Knife Settings")
 T.grpVisuals          = T.tabVisuals:AddLeftGroupbox("Visuals")
 T.grpVisualsSettings  = T.tabVisuals:AddRightGroupbox("Settings")
 T.grpMisc             = T.tabMisc:AddLeftGroupbox("Misc")
@@ -3338,7 +3341,7 @@ do
 
     local function heldTool(char)
         local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool and (tool.Name == "Butterfly Knife" or tool.Name == "Karambit" or tool.Name == "Bayonet") then return nil end
+        if tool and T.knifeKits[tool.Name] then return nil end
         return tool
     end
 
@@ -7492,7 +7495,7 @@ local function setupButterflyKnife()
             return kv.model, parts, cfs
         end,
     }
-    T.grpFun:AddToggle("ButterflyKnife", {
+    T.grpKnives:AddToggle("ButterflyKnife", {
         Text = "Butterfly Knife", Default = false,
         Callback = function(v)
             S.enabled = v
@@ -7500,7 +7503,7 @@ local function setupButterflyKnife()
             T.setCosmetic(v and "Butterfly Knife" or nil, curThemeName)
         end,
     })
-    T.grpFunSettings:AddDropdown("ButterflyTheme", {
+    T.grpKnifeSettings:AddDropdown("ButterflyTheme", {
         Text = "Butterfly Knife Theme", Values = THEME_NAMES, Default = 1,
         Callback = function(v)
             useTheme(v)
@@ -7509,7 +7512,7 @@ local function setupButterflyKnife()
             if S.enabled then T.setCosmetic("Butterfly Knife", v) end
         end,
     })
-    T.grpFunSettings:AddToggle("ButterflyGlow", {
+    T.grpKnifeSettings:AddToggle("ButterflyGlow", {
         Text = "Butterfly Knife Outline", Default = true,
         Callback = function(v)
             GLOW_ON = v
@@ -8515,7 +8518,7 @@ T.setupKnife = function(TOOL_NAME)
             return kv.model, parts, cfs
         end,
     }
-    T.grpFun:AddToggle(TOOL_NAME, {
+    T.grpKnives:AddToggle(TOOL_NAME, {
         Text = TOOL_NAME, Default = false,
         Callback = function(on)
             S.enabled = on
@@ -8523,7 +8526,7 @@ T.setupKnife = function(TOOL_NAME)
             T.setCosmetic(on and TOOL_NAME or nil, curTheme)
         end,
     })
-    T.grpFunSettings:AddDropdown(TOOL_NAME .. "Theme", {
+    T.grpKnifeSettings:AddDropdown(TOOL_NAME .. "Theme", {
         Text = TOOL_NAME .. " Theme", Values = THEME_NAMES, Default = 1,
         Callback = function(name)
             setTheme(name)
@@ -8531,7 +8534,7 @@ T.setupKnife = function(TOOL_NAME)
             if S.enabled then T.setCosmetic(TOOL_NAME, name) end
         end,
     })
-    T.grpFunSettings:AddToggle(TOOL_NAME .. "Glow", {
+    T.grpKnifeSettings:AddToggle(TOOL_NAME .. "Glow", {
         Text = TOOL_NAME .. " Outline", Default = true,
         Callback = function(on)
             SHOW_OUTLINE = on
@@ -8539,7 +8542,7 @@ T.setupKnife = function(TOOL_NAME)
             if hl then hl.Enabled = on end
         end,
     })
-    T.grpFunSettings:AddToggle(TOOL_NAME .. "Trail", {
+    T.grpKnifeSettings:AddToggle(TOOL_NAME .. "Trail", {
         Text = TOOL_NAME .. " Spin Trail", Default = true,
         Callback = function(on)
             SHOW_TRAIL = on
@@ -8559,6 +8562,1301 @@ T.setupKnife = function(TOOL_NAME)
 end
 T.setupKnife("Karambit")
 T.setupKnife("Bayonet")
+
+T.setupKnifePack = function()
+    local v, Z0 = Vector3.new, Vector3.zero
+    local DEG90 = math.rad(90)
+    local METAL = Enum.Material.Metal
+    local FABRIC = Enum.Material.Fabric
+    local SMOOTH = Enum.Material.SmoothPlastic
+    local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+
+    local THEMES = {
+        ["Original"] = { blade = { rgb(128, 128, 124), rgb(184, 184, 178), rgb(112, 112, 108) }, edge = rgb(218, 218, 212), mat = METAL, refl = 0.15, handle = rgb(26, 26, 29), handleMat = FABRIC, metal = rgb(88, 88, 94), pin = rgb(170, 170, 165), glow = rgb(235, 235, 235) },
+        ["Fade"] = { blade = { rgb(250, 214, 70), rgb(242, 100, 182), rgb(122, 70, 205) }, edge = rgb(255, 238, 250), mat = SMOOTH, refl = 0.2, handle = rgb(30, 28, 34), handleMat = FABRIC, metal = rgb(122, 110, 142), pin = rgb(255, 200, 230), glow = rgb(255, 120, 210) },
+        ["Doppler"] = { blade = { rgb(22, 10, 42), rgb(132, 42, 172), rgb(32, 62, 192), rgb(16, 10, 32) }, edge = rgb(205, 190, 255), mat = SMOOTH, refl = 0.28, handle = rgb(20, 18, 26), handleMat = FABRIC, metal = rgb(70, 60, 96), pin = rgb(190, 150, 255), glow = rgb(170, 80, 255) },
+        ["Gamma Doppler"] = { blade = { rgb(10, 40, 22), rgb(62, 200, 92), rgb(20, 120, 142), rgb(10, 30, 20) }, edge = rgb(200, 255, 220), mat = SMOOTH, refl = 0.28, handle = rgb(18, 24, 20), handleMat = FABRIC, metal = rgb(60, 90, 72), pin = rgb(150, 255, 190), glow = rgb(80, 255, 150) },
+        ["Ruby"] = { blade = { rgb(62, 0, 8), rgb(212, 20, 42), rgb(92, 0, 16) }, edge = rgb(255, 205, 210), mat = SMOOTH, refl = 0.3, handle = rgb(24, 18, 20), handleMat = FABRIC, metal = rgb(96, 60, 64), pin = rgb(255, 150, 160), glow = rgb(255, 40, 60) },
+        ["Sapphire"] = { blade = { rgb(6, 16, 62), rgb(32, 92, 232), rgb(10, 30, 112) }, edge = rgb(205, 225, 255), mat = SMOOTH, refl = 0.3, handle = rgb(18, 20, 28), handleMat = FABRIC, metal = rgb(60, 72, 104), pin = rgb(150, 190, 255), glow = rgb(70, 140, 255) },
+        ["Emerald"] = { blade = { rgb(0, 50, 26), rgb(22, 202, 112), rgb(0, 72, 40) }, edge = rgb(205, 255, 225), mat = SMOOTH, refl = 0.3, handle = rgb(16, 24, 20), handleMat = FABRIC, metal = rgb(56, 92, 72), pin = rgb(140, 255, 190), glow = rgb(40, 255, 140) },
+        ["Tiger Tooth"] = { blade = { rgb(196, 116, 20), rgb(255, 192, 62), rgb(168, 88, 12) }, edge = rgb(255, 240, 200), mat = METAL, refl = 0.22, handle = rgb(30, 24, 18), handleMat = FABRIC, metal = rgb(122, 96, 56), pin = rgb(255, 214, 140), glow = rgb(255, 170, 50) },
+        ["Marble Fade"] = { blade = { rgb(232, 30, 32), rgb(250, 240, 230), rgb(32, 82, 222), rgb(242, 202, 42) }, edge = rgb(255, 255, 255), mat = SMOOTH, refl = 0.22, handle = rgb(26, 26, 30), handleMat = FABRIC, metal = rgb(110, 110, 120), pin = rgb(240, 240, 255), glow = rgb(255, 255, 255) },
+        ["Lore"] = { blade = { rgb(118, 94, 40), rgb(222, 192, 112), rgb(98, 78, 34) }, edge = rgb(255, 240, 200), mat = METAL, refl = 0.2, handle = rgb(72, 40, 24), handleMat = Enum.Material.Wood, metal = rgb(150, 122, 70), pin = rgb(240, 214, 150), glow = rgb(255, 210, 120) },
+        ["Crimson Web"] = { blade = { rgb(92, 0, 8), rgb(172, 12, 22), rgb(70, 0, 6) }, edge = rgb(30, 8, 10), mat = METAL, refl = 0.12, handle = rgb(14, 12, 12), handleMat = FABRIC, metal = rgb(40, 30, 30), pin = rgb(200, 40, 50), glow = rgb(220, 20, 30) },
+        ["Black Pearl"] = { blade = { rgb(10, 10, 26), rgb(72, 42, 122), rgb(20, 52, 92), rgb(12, 10, 30) }, edge = rgb(190, 180, 230), mat = SMOOTH, refl = 0.32, handle = rgb(14, 14, 18), handleMat = FABRIC, metal = rgb(50, 46, 70), pin = rgb(170, 140, 255), glow = rgb(150, 90, 255) },
+        ["Case Hardened"] = { blade = { rgb(64, 86, 140), rgb(156, 132, 78), rgb(56, 76, 128), rgb(176, 152, 96) }, edge = rgb(220, 220, 210), mat = METAL, refl = 0.2, handle = rgb(28, 26, 26), handleMat = FABRIC, metal = rgb(92, 92, 98), pin = rgb(200, 180, 120), glow = rgb(110, 150, 255) },
+        ["Slaughter"] = { blade = { rgb(196, 36, 40), rgb(240, 168, 160), rgb(168, 20, 30), rgb(236, 140, 136) }, edge = rgb(255, 225, 225), mat = SMOOTH, refl = 0.25, handle = rgb(26, 20, 22), handleMat = FABRIC, metal = rgb(110, 70, 72), pin = rgb(255, 170, 170), glow = rgb(255, 70, 80) },
+        ["Autotronic"] = { blade = { rgb(30, 30, 32), rgb(160, 20, 22), rgb(40, 40, 42) }, edge = rgb(230, 60, 60), mat = METAL, refl = 0.2, handle = rgb(18, 18, 20), handleMat = FABRIC, metal = rgb(52, 52, 56), pin = rgb(200, 30, 30), glow = rgb(255, 40, 40) },
+        ["Night"] = { blade = { rgb(40, 42, 46), rgb(70, 72, 78), rgb(36, 38, 42) }, edge = rgb(150, 152, 158), mat = METAL, refl = 0.12, handle = rgb(12, 12, 14), handleMat = FABRIC, metal = rgb(34, 34, 38), pin = rgb(90, 92, 98), glow = rgb(140, 150, 170) },
+        ["Ultraviolet"] = { blade = { rgb(40, 20, 60), rgb(92, 52, 132), rgb(30, 16, 48) }, edge = rgb(200, 170, 240), mat = METAL, refl = 0.14, handle = rgb(20, 14, 26), handleMat = FABRIC, metal = rgb(60, 44, 80), pin = rgb(170, 120, 230), glow = rgb(150, 70, 255) },
+        ["Damascus"] = { blade = { rgb(120, 120, 118), rgb(66, 66, 66), rgb(150, 150, 146), rgb(78, 78, 78), rgb(132, 132, 128) }, edge = rgb(225, 225, 220), mat = METAL, refl = 0.18, handle = rgb(84, 50, 30), handleMat = Enum.Material.Wood, metal = rgb(100, 100, 104), pin = rgb(190, 160, 100), glow = rgb(220, 220, 220) },
+        ["Blue Steel"] = { blade = { rgb(50, 70, 110), rgb(92, 122, 172), rgb(40, 56, 92) }, edge = rgb(210, 225, 245), mat = METAL, refl = 0.25, handle = rgb(20, 22, 28), handleMat = FABRIC, metal = rgb(64, 76, 100), pin = rgb(160, 185, 230), glow = rgb(100, 160, 255) },
+        ["Lacquer"] = { blade = { rgb(28, 28, 32), rgb(70, 70, 78), rgb(120, 120, 128) }, edge = rgb(230, 225, 220), mat = SMOOTH, refl = 0.2, handle = rgb(140, 18, 22), handleMat = SMOOTH, metal = rgb(172, 136, 60), pin = rgb(200, 170, 90), glow = rgb(255, 60, 60) },
+        ["Gold"] = { blade = { rgb(170, 125, 35), rgb(240, 205, 95), rgb(250, 222, 125) }, edge = rgb(255, 238, 170), mat = METAL, refl = 0.3, handle = rgb(40, 30, 20), handleMat = Enum.Material.Wood, metal = rgb(212, 175, 55), pin = rgb(230, 195, 80), glow = rgb(255, 210, 90) },
+    }
+    local THEME_NAMES = {
+        "Original", "Fade", "Doppler", "Gamma Doppler", "Ruby", "Sapphire", "Emerald", "Tiger Tooth", "Marble Fade", "Lore",
+        "Crimson Web", "Black Pearl", "Case Hardened", "Slaughter", "Autotronic", "Night", "Ultraviolet", "Damascus", "Blue Steel", "Lacquer", "Gold",
+    }
+
+    local OPT = { outline = true, trail = true }
+    local LIVE = {}
+
+    local grpKnives = T.grpKnives
+    local grpKnifeSettings = T.grpKnifeSettings
+    grpKnifeSettings:AddToggle("KP_Outline", {
+        Text = "Knife Pack Outline", Default = true,
+        Callback = function(on)
+            OPT.outline = on
+            for _, S in ipairs(LIVE) do
+                if S.knife then S.knife.glow.Enabled = on end
+            end
+        end,
+    })
+    grpKnifeSettings:AddToggle("KP_Trail", {
+        Text = "Knife Pack Spin Trail", Default = true,
+        Callback = function(on) OPT.trail = on end,
+    })
+
+    local EASE = {
+        linear = function(x) return x end,
+        ["in"] = function(x) return x * x * x end,
+        out = function(x) return 1 - (1 - x) ^ 3 end,
+        inout = function(x) return x < 0.5 and 4 * x * x * x or 1 - (-2 * x + 2) ^ 3 / 2 end,
+        back = function(x)
+            local c1, c3 = 1.70158, 2.70158
+            return 1 + c3 * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
+        end,
+    }
+    local VEC = { "hp", "hr", "kp", "kr" }
+    local NUM = { "s", "c" }
+    local KNIFE_LIFT = v(0, 0.08, 0)
+    local KEEP_CLASSES = {
+        SpecialMesh = true, BlockMesh = true, CylinderMesh = true, FileMesh = true,
+        Decal = true, Texture = true, SurfaceAppearance = true,
+    }
+
+    local function angles(d) return CFrame.Angles(math.rad(d.X), math.rad(d.Y), math.rad(d.Z)) end
+
+    local function cubic(P, t)
+        local u = 1 - t
+        return P[1] * (u * u * u) + P[2] * (3 * u * u * t) + P[3] * (3 * u * t * t) + P[4] * (t * t * t)
+    end
+
+    local function gradientAt(stops, t)
+        t = math.clamp(t, 0, 1)
+        local n = #stops
+        if n == 1 then return stops[1] end
+        local x = t * (n - 1)
+        local i = math.min(math.floor(x), n - 2)
+        return stops[i + 1]:Lerp(stops[i + 2], x - i)
+    end
+
+    local function newPart(class, size, color, material)
+        local p = Instance.new(class)
+        p.Size = size
+        p.Color = color
+        p.Material = material or SMOOTH
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.CastShadow = false
+        p.Massless = true
+        p.TopSurface = Enum.SurfaceType.Smooth
+        p.BottomSurface = Enum.SurfaceType.Smooth
+        return p
+    end
+
+    local function cloneOf(inst)
+        local old = inst.Archivable
+        inst.Archivable = true
+        local ok, c = pcall(function() return inst:Clone() end)
+        inst.Archivable = old
+        return ok and c or nil
+    end
+
+    local function visualClone(part)
+        local c = cloneOf(part)
+        if not c then return nil end
+        for _, d in ipairs(c:GetChildren()) do
+            if not KEEP_CLASSES[d.ClassName] then d:Destroy() end
+        end
+        c.Anchored = true
+        c.CanCollide = false
+        c.CanQuery = false
+        c.CanTouch = false
+        c.CastShadow = false
+        c.Massless = true
+        c.LocalTransparencyModifier = 0
+        return c
+    end
+
+    local function makeG(model, list)
+        local G = { group = nil }
+
+        function G.add(part, cf)
+            part.Parent = model
+            list[#list + 1] = { part, cf, G.group }
+            return part
+        end
+
+        function G.box(size, pos, color, mat, refl, rot)
+            local p = newPart("Part", size, color, mat)
+            p.Reflectance = refl or 0
+            return G.add(p, CFrame.new(pos) * (rot or CFrame.identity))
+        end
+
+        function G.cyl(len, dia, cf, color, mat, refl)
+            local p = newPart("Part", v(len, dia, dia), color, mat)
+            p.Shape = Enum.PartType.Cylinder
+            p.Reflectance = refl or 0
+            return G.add(p, cf)
+        end
+
+        function G.ball(d, pos, color, mat, refl)
+            local p = newPart("Part", v(d, d, d), color, mat)
+            p.Shape = Enum.PartType.Ball
+            p.Reflectance = refl or 0
+            return G.add(p, CFrame.new(pos))
+        end
+
+        function G.pinZ(x, y, z, dia, color)
+            return G.cyl(0.006, dia, CFrame.new(x, y, z) * CFrame.Angles(0, DEG90, 0), color, METAL, 0.25)
+        end
+
+        function G.tri(pa, pb, pc, thick, color, material, refl)
+            local ab, ac, bc = pb - pa, pc - pa, pc - pb
+            local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+            if abd > acd and abd > bcd then
+                pc, pa = pa, pc
+            elseif acd > bcd and acd > abd then
+                pa, pb = pb, pa
+            end
+            ab, ac, bc = pb - pa, pc - pa, pc - pb
+            local right = ac:Cross(ab)
+            if right.Magnitude < 1e-6 then return end
+            right = right.Unit
+            local up = bc:Cross(right).Unit
+            local back = bc.Unit
+            local height = math.abs(ab:Dot(up))
+            if height < 1e-4 then return end
+            local w1 = newPart("WedgePart", v(thick, height, math.abs(ab:Dot(back))), color, material)
+            w1.Reflectance = refl
+            G.add(w1, CFrame.fromMatrix((pa + pb) / 2, right, up, back))
+            local w2 = newPart("WedgePart", v(thick, height, math.abs(ac:Dot(back))), color, material)
+            w2.Reflectance = refl
+            G.add(w2, CFrame.fromMatrix((pa + pc) / 2, -right, up, -back))
+        end
+
+        function G.ribbon(P, n, t0, t1, wl, wr)
+            local pts, L, R, N, TT = {}, {}, {}, {}, {}
+            for i = 0, n do
+                TT[i] = t0 + (t1 - t0) * i / n
+                pts[i] = cubic(P, TT[i])
+            end
+            for i = 0, n do
+                local d = (pts[math.min(i + 1, n)] - pts[math.max(i - 1, 0)]).Unit
+                local r = v(d.Y, -d.X, 0)
+                N[i] = r
+                L[i] = pts[i] - r * wl(TT[i])
+                R[i] = pts[i] + r * wr(TT[i])
+            end
+            return pts, L, R, N, TT
+        end
+
+        function G.fill(L, R, TT, n, thick, colorAt, material, refl)
+            for i = 0, n - 1 do
+                local c = colorAt((TT[i] + TT[i + 1]) / 2)
+                G.tri(L[i], R[i], R[i + 1], thick, c, material, refl)
+                G.tri(L[i], R[i + 1], L[i + 1], thick, c, material, refl)
+            end
+        end
+
+        function G.blade(P, n, wl, wr, th, thick, edgeW, both)
+            thick = thick or 0.02
+            local er = function(t) return math.min(edgeW, math.max(0, wr(t)) * 0.5) end
+            local el = function(t) return both and math.min(edgeW, math.max(0, wl(t)) * 0.5) or 0 end
+            local _, L, R, N, TT = G.ribbon(P, n, 0, 1,
+                function(t) return wl(t) - el(t) end,
+                function(t) return wr(t) - er(t) end)
+            G.fill(L, R, TT, n, thick, function(t) return gradientAt(th.blade, t) end, th.mat, th.refl)
+            local et = thick * 0.8
+            for i = 0, n - 1 do
+                local p0, p1 = R[i], R[i + 1]
+                local q0, q1 = p0 + N[i] * er(TT[i]), p1 + N[i + 1] * er(TT[i + 1])
+                G.tri(p0, p1, q1, et, th.edge, th.mat, 0.35)
+                G.tri(p0, q1, q0, et, th.edge, th.mat, 0.35)
+                if both then
+                    local a0, a1 = L[i], L[i + 1]
+                    local b0, b1 = a0 - N[i] * el(TT[i]), a1 - N[i + 1] * el(TT[i + 1])
+                    G.tri(a0, a1, b1, et, th.edge, th.mat, 0.35)
+                    G.tri(a0, b1, b0, et, th.edge, th.mat, 0.35)
+                end
+            end
+        end
+
+        function G.ring(center, radius, tube, segs, color, mat, refl)
+            for i = 0, segs - 1 do
+                local a = (i + 0.5) / segs * math.pi * 2
+                local radial = v(math.cos(a), math.sin(a), 0)
+                local tangent = v(-math.sin(a), math.cos(a), 0)
+                local seg = newPart("Part", v(2 * math.pi * radius / segs, tube, tube), color, mat)
+                seg.Shape = Enum.PartType.Cylinder
+                seg.Reflectance = refl or 0
+                G.add(seg, CFrame.fromMatrix(center + radial * radius, tangent, radial))
+            end
+        end
+
+        return G
+    end
+
+    local function K(t, hp, hr, kp, kr, s, ease, c)
+        return { t = t, hp = hp, hr = hr, kp = kp, kr = kr, s = s, ease = ease, c = c }
+    end
+
+    local function retime(anim, f, name)
+        local out = { name = name or anim.name, keys = {} }
+        for i, k in ipairs(anim.keys) do
+            local n = table.clone(k)
+            n.t = k.t * f
+            out.keys[i] = n
+        end
+        return out
+    end
+
+    local function showcase(name)
+        return { name = name, keys = {
+            K(0.00),
+            K(0.45, v(-0.35, 0.28, 0.08), v(10, -60, 18), nil, nil, 0, "inout"),
+            K(1.25, v(-0.37, 0.30, 0.10), v(14, -66, 24), nil, nil, 0, "inout"),
+            K(1.70, v(-0.30, 0.32, 0.06), v(-6, -18, 180), nil, nil, 0, "inout"),
+            K(2.40, v(-0.29, 0.34, 0.05), v(-9, -15, 188), nil, nil, 0, "inout"),
+            K(2.90, nil, nil, nil, nil, 0, "back"),
+        } }
+    end
+
+    local function twirl(name, turns)
+        local s = -360 * turns
+        local d = 0.32 + 0.26 * turns
+        return { name = name, keys = {
+            K(0.00),
+            K(0.13, v(0, -0.05, 0.02), v(-12, 0, 0), nil, nil, 22, "inout"),
+            K(0.13 + d * 0.55, v(-0.05, 0.06, 0), v(8, -8, 0), nil, nil, s * 0.55, "in"),
+            K(0.13 + d, v(0, 0.02, 0), v(4, 0, 0), nil, nil, s, "out"),
+            K(0.43 + d, nil, nil, nil, nil, s, "back"),
+        } }
+    end
+
+    local function toss(name, h, rx, ry, rs)
+        local up = 0.36 * math.sqrt(h / 1.25)
+        local t2 = 0.26 + up
+        local t3 = t2 + up
+        return { name = name, keys = {
+            K(0.00),
+            K(0.16, v(0, -0.12, 0.04), v(-18, 0, 0), nil, nil, 0, "inout"),
+            K(0.26, v(0, 0.22, 0), v(22, 0, 0), v(0, 0.25, 0), v(rx * 0.12, ry * 0.12, 0), rs * 0.12, "out"),
+            K(t2, v(0, 0.12, 0.03), v(8, 0, 0), v(0, h, -0.1), v(rx * 0.6, ry * 0.6, 0), rs * 0.6, "out"),
+            K(t3, v(0, 0.1, 0.04), v(10, 0, 0), v(0, 0.04, 0), v(rx * 0.985, ry * 0.985, 0), rs * 0.985, "in"),
+            K(t3 + 0.1, v(0, -0.15, 0.04), v(-16, 0, 0), nil, v(rx, ry, 0), rs, "out"),
+            K(t3 + 0.45, nil, nil, nil, v(rx, ry, 0), rs, "back"),
+        } }
+    end
+
+    local function hinge(pivot, closed)
+        local to, from = CFrame.new(pivot), CFrame.new(-pivot)
+        return function(c) return to * CFrame.Angles(0, 0, math.rad(closed * c)) * from end
+    end
+
+    local function slide(dist)
+        return function(c) return CFrame.new(0, -dist * c, 0) end
+    end
+
+    local function setupOne(cfg)
+        local TOOL_NAME = cfg.name
+        local ID = (TOOL_NAME:gsub("%s", ""))
+        local RING = cfg.conv == "ring"
+        local INSPECT_KEY = Enum.KeyCode.F
+        local BASE_OFFSET = cfg.offset or v(1.05, -0.8, -1.75)
+        local REST_ROT = CFrame.Angles(DEG90, 0, 0)
+        local R6_GRIP = CFrame.new(0, -1, 0) * CFrame.Angles(-DEG90, 0, 0)
+        local HOLD_OFFSET = CFrame.new(0, cfg.holdY or (RING and 0.28 or 0.05), 0)
+        local KNIFE_ROT = cfg.knifeRot or (RING and CFrame.Angles(0, math.rad(110), 0) * CFrame.Angles(math.rad(180), 0, 0) or CFrame.identity)
+        local GROUPS = cfg.groups or {}
+        local SWAY_STRENGTH, SWAY_LIMIT = 0.0025, 0.12
+        local TRAIL_SPEED = cfg.trailSpeed or 520
+        local BIND_NAME = ID .. "HubStep"
+        local ARM_SCALE, ARM_GAP = 0.55, 0.18
+        local ALL_ARMS = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" }
+
+        local function norm(anim)
+            local out = { name = anim.name, keys = {} }
+            for i, k in ipairs(anim.keys) do
+                out.keys[i] = {
+                    t = k.t, ease = k.ease,
+                    hp = k.hp or Z0, hr = k.hr or Z0, kp = k.kp or Z0, kr = k.kr or Z0, s = k.s or 0, c = k.c or 0,
+                }
+            end
+            return out
+        end
+
+        local REST = norm({ keys = { { t = 0 } } }).keys[1]
+        local DRAW = norm(cfg.draw)
+        local TRICKS = {}
+        for i, a in ipairs(cfg.tricks) do TRICKS[i] = norm(a) end
+
+        local function sample(anim, t)
+            local keys = anim.keys
+            if t <= keys[1].t then return keys[1] end
+            for i = 2, #keys do
+                local kb = keys[i]
+                if t <= kb.t then
+                    local ka = keys[i - 1]
+                    local f = (EASE[kb.ease] or EASE.inout)((t - ka.t) / (kb.t - ka.t))
+                    local o = {}
+                    for _, n in ipairs(VEC) do o[n] = ka[n]:Lerp(kb[n], f) end
+                    for _, n in ipairs(NUM) do o[n] = ka[n] + (kb[n] - ka[n]) * f end
+                    return o
+                end
+            end
+            return keys[#keys]
+        end
+
+        local function build(theme)
+            local model = Instance.new("Model")
+            model.Name = ID .. "Viewmodel"
+            local list = {}
+            local G = makeG(model, list)
+            cfg.build(G, theme)
+            G.group = cfg.tipGroup
+            local tip = newPart("Part", v(0.02, 0.02, 0.02), theme.glow)
+            tip.Transparency = 1
+            G.add(tip, CFrame.new(cfg.tip))
+            local a0 = Instance.new("Attachment")
+            a0.Parent = tip
+            local a1 = Instance.new("Attachment")
+            a1.Position = (cfg.tipBack - cfg.tip).Unit * 0.16
+            a1.Parent = tip
+            local trail = Instance.new("Trail")
+            trail.Attachment0 = a0
+            trail.Attachment1 = a1
+            trail.Color = ColorSequence.new(theme.glow)
+            trail.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.35),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+            trail.LightEmission = 1
+            trail.Lifetime = 0.14
+            trail.MinLength = 0
+            trail.FaceCamera = false
+            trail.Enabled = false
+            trail.Parent = tip
+            local glow = Instance.new("Highlight")
+            glow.Adornee = model
+            glow.FillTransparency = 1
+            glow.OutlineColor = theme.glow
+            glow.OutlineTransparency = 0.55
+            glow.DepthMode = Enum.HighlightDepthMode.Occluded
+            glow.Enabled = OPT.outline
+            glow.Parent = model
+            return { model = model, list = list, trail = trail, glow = glow }
+        end
+
+        local S = {
+            enabled = false,
+            tool = nil,
+            arms = nil,
+            anim = nil,
+            animStart = 0,
+            lastTrick = nil,
+            lastSpin = 0,
+            lastKr = Z0,
+            trailOn = false,
+            sway = Vector2.zero,
+            hidden = {},
+            theme = THEME_NAMES[1],
+        }
+        S.knife = build(THEMES.Original)
+        LIVE[#LIVE + 1] = S
+
+        local function setTheme(name)
+            local theme = THEMES[name]
+            if not theme then return end
+            S.theme = name
+            local parent = S.knife.model.Parent
+            S.knife.model:Destroy()
+            S.knife = build(theme)
+            S.knife.model.Parent = parent
+            S.trailOn = false
+        end
+
+        local function gripFor(char)
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.RigType == Enum.HumanoidRigType.R15 then
+                local hand = char:FindFirstChild("RightHand")
+                local att = hand and hand:FindFirstChild("RightGripAttachment")
+                return hand, att and att.CFrame or CFrame.new(0, -0.15, 0) * CFrame.Angles(-DEG90, 0, 0)
+            end
+            return char:FindFirstChild("Right Arm"), R6_GRIP
+        end
+
+        local function firstPerson(char)
+            local cam = workspace.CurrentCamera
+            if not (cam and char) then return false end
+            if player.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
+            return (cam.Focus.Position - cam.CFrame.Position).Magnitude < 1
+        end
+
+        local function scaleClone(c)
+            c.Size = c.Size * ARM_SCALE
+            for _, m in ipairs(c:GetChildren()) do
+                if m:IsA("SpecialMesh") then m.Scale = m.Scale * ARM_SCALE end
+            end
+        end
+
+        local function buildArms(char)
+            if S.arms then pcall(function() S.arms.model:Destroy() end) end
+            S.arms = nil
+            local hand, gripCF = gripFor(char)
+            if not hand then return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local isR15 = hum and hum.RigType == Enum.HumanoidRigType.R15
+            local model = Instance.new("Model")
+            model.Name = ID .. "Arms"
+            local h = Instance.new("Humanoid")
+            h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+            h.RequiresNeck = false
+            if isR15 then h.RigType = Enum.HumanoidRigType.R15 end
+            h.Parent = model
+            for _, src in ipairs(char:GetChildren()) do
+                if src:IsA("Shirt") or src:IsA("BodyColors") or (not isR15 and src:IsA("CharacterMesh")) then
+                    local c = cloneOf(src)
+                    if c then c.Parent = model end
+                end
+            end
+            local parts = {}
+            local gripPos = gripCF.Position
+            local names = isR15 and { "RightHand", "RightLowerArm" } or { "Right Arm" }
+            for _, n in ipairs(names) do
+                local p = char:FindFirstChild(n)
+                if p and p:IsA("BasePart") then
+                    local rel = hand.CFrame:ToObjectSpace(p.CFrame)
+                    local pos = gripPos + (rel.Position - gripPos) * ARM_SCALE + v(0, ARM_GAP, 0)
+                    local c = visualClone(p)
+                    if c then
+                        scaleClone(c)
+                        parts[#parts + 1] = { c, CFrame.new(pos) * rel.Rotation }
+                        c.Parent = model
+                    end
+                end
+            end
+            S.arms = { model = model, parts = parts, hand = hand }
+        end
+
+        local function setRealArmsHidden(char, hide)
+            for _, n in ipairs(ALL_ARMS) do
+                local real = char:FindFirstChild(n)
+                if real and real:IsA("BasePart") then
+                    if hide then
+                        if S.hidden[real] == nil then S.hidden[real] = real.LocalTransparencyModifier end
+                        real.LocalTransparencyModifier = 1
+                    elseif S.hidden[real] ~= nil then
+                        real.LocalTransparencyModifier = 0
+                        S.hidden[real] = nil
+                    end
+                end
+            end
+        end
+
+        local function setTrail(on)
+            if on == S.trailOn then return end
+            S.trailOn = on
+            local trail = S.knife.trail
+            if on then trail:Clear() end
+            trail.Enabled = on
+        end
+
+        local function playTrick(fromTouch)
+            if #TRICKS == 0 then return end
+            S.touchTrick = fromTouch == true
+            local pick
+            repeat pick = math.random(1, #TRICKS) until #TRICKS == 1 or pick ~= S.lastTrick
+            S.lastTrick = pick
+            S.anim = TRICKS[pick]
+            S.animStart = os.clock()
+        end
+
+        local function hideAll()
+            setTrail(false)
+            S.knife.model.Parent = nil
+            if S.arms then S.arms.model.Parent = nil end
+            local char = player.Character
+            if char then setRealArmsHidden(char, false) end
+            S.anim = nil
+        end
+
+        local function step(dt)
+            local cam = workspace.CurrentCamera
+            local char = player.Character
+            local tool = S.tool
+            if not (cam and char and tool and tool.Parent == char) then hideAll(); return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then hideAll(); return end
+            if not S.arms or not S.arms.hand.Parent then buildArms(char) end
+            if not S.arms then return end
+
+            local handle = tool:FindFirstChild("Handle")
+            if handle then handle.LocalTransparencyModifier = 1 end
+
+            local fp = firstPerson(char)
+            local k = REST
+            if S.anim then
+                local t = os.clock() - S.animStart
+                if t >= S.anim.keys[#S.anim.keys].t then
+                    S.anim = nil
+                else
+                    k = sample(S.anim, t)
+                end
+            end
+
+            local dk = k.kr - S.lastKr
+            local spinSpeed = dt > 0 and (math.abs(k.s - S.lastSpin) + math.abs(dk.X) + math.abs(dk.Y) + math.abs(dk.Z)) / dt or 0
+            S.lastSpin = k.s
+            S.lastKr = k.kr
+
+            local gcf = {}
+            for name, fn in pairs(GROUPS) do gcf[name] = fn(k.c) end
+
+            local parts, cfs = {}, {}
+            local frameR
+            if fp then
+                local delta = UserInputService:GetMouseDelta()
+                local target = Vector2.new(
+                    math.clamp(-delta.X * SWAY_STRENGTH, -SWAY_LIMIT, SWAY_LIMIT),
+                    math.clamp(-delta.Y * SWAY_STRENGTH, -SWAY_LIMIT, SWAY_LIMIT)
+                )
+                S.sway = S.sway:Lerp(target, math.min(dt * 10, 1))
+                local sway = CFrame.new(S.sway.X * 0.6, S.sway.Y * 0.4, 0) * CFrame.Angles(S.sway.Y, S.sway.X, S.sway.X * 0.6)
+                local clock = os.clock()
+                local breathe = CFrame.new(0, math.sin(clock * 1.6) * 0.012, math.sin(clock * 0.8) * 0.006)
+                local handCF = cam.CFrame * sway * breathe * CFrame.new(BASE_OFFSET + k.hp) * angles(k.hr) * REST_ROT
+                local _, grip = gripFor(char)
+                frameR = CFrame.new(cam.CFrame:VectorToWorldSpace(k.kp + KNIFE_LIFT)) * handCF * grip * HOLD_OFFSET * angles(k.kr)
+                    * KNIFE_ROT * CFrame.Angles(0, 0, math.rad(k.s))
+                S.outSince = nil
+                setRealArmsHidden(char, true)
+                S.arms.model.Parent = cam
+                for _, p in ipairs(S.arms.parts) do
+                    parts[#parts + 1], cfs[#cfs + 1] = p[1], handCF * p[2]
+                end
+            else
+                S.outSince = S.outSince or os.clock()
+                if S.anim and S.anim ~= DRAW and not S.touchTrick and os.clock() - S.outSince > 0.35 then S.anim = nil end
+                S.arms.model.Parent = nil
+                setRealArmsHidden(char, false)
+                local hand, grip = gripFor(char)
+                if not hand then return end
+                frameR = CFrame.new(cam.CFrame:VectorToWorldSpace(k.kp)) * hand.CFrame * grip * HOLD_OFFSET * angles(k.kr)
+                    * KNIFE_ROT * CFrame.Angles(0, 0, math.rad(k.s))
+            end
+
+            S.knife.model.Parent = cam
+            for _, e in ipairs(S.knife.list) do
+                local g = e[3] and gcf[e[3]]
+                parts[#parts + 1] = e[1]
+                cfs[#cfs + 1] = g and frameR * g * e[2] or frameR * e[2]
+            end
+            workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+            setTrail(OPT.trail and S.anim ~= nil and spinSpeed > TRAIL_SPEED)
+        end
+
+        local function makeTool()
+            if not S.enabled then return end
+            local backpack = player:FindFirstChildOfClass("Backpack") or player:WaitForChild("Backpack", 10)
+            if not backpack then return end
+            if S.tool and S.tool.Parent then return end
+            local tool = Instance.new("Tool")
+            tool.Name = TOOL_NAME
+            tool.CanBeDropped = false
+            tool.RequiresHandle = true
+            local handle = Instance.new("Part")
+            handle.Name = "Handle"
+            handle.Size = v(0.2, 0.2, 0.2)
+            handle.Transparency = 1
+            handle.CanCollide = false
+            handle.CanTouch = false
+            handle.CanQuery = false
+            handle.Massless = true
+            handle.Parent = tool
+            tool.Equipped:Connect(function()
+                S.anim = DRAW
+                S.animStart = os.clock()
+            end)
+            tool.Activated:Connect(function()
+                if not UserInputService.TouchEnabled then return end
+                local char = player.Character
+                if S.tool and char and S.tool.Parent == char and S.anim ~= DRAW then playTrick(true) end
+            end)
+            tool.Unequipped:Connect(hideAll)
+            tool.Parent = backpack
+            S.tool = tool
+        end
+
+        local function removeTool()
+            hideAll()
+            if S.tool then pcall(function() S.tool:Destroy() end) end
+            S.tool = nil
+        end
+
+        hubConnect(player.CharacterAdded, function(char)
+            hideAll()
+            S.tool = nil
+            if S.arms then pcall(function() S.arms.model:Destroy() end) end
+            S.arms = nil
+            S.hidden = {}
+            char:WaitForChild("Humanoid", 10)
+            task.wait(0.5)
+            makeTool()
+        end)
+
+        local function canInspect()
+            local char = player.Character
+            return S.tool ~= nil and char ~= nil and S.tool.Parent == char and firstPerson(char)
+        end
+
+        hubConnect(UserInputService.InputBegan, function(input, gp)
+            if gp or UserInputService:GetFocusedTextBox() then return end
+            if input.KeyCode == INSPECT_KEY and S.enabled and canInspect() then playTrick() end
+        end)
+
+        RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 3, function(dt)
+            if S.enabled then step(dt) end
+        end)
+
+        T.knifeKits[TOOL_NAME] = {
+            make = function(themeName)
+                local kv = build(THEMES[themeName] or THEMES.Original)
+                local HOLD = R6_GRIP * HOLD_OFFSET * KNIFE_ROT
+                local parts, cfs = {}, {}
+                for _, e in ipairs(kv.list) do
+                    parts[#parts + 1] = e[1]
+                    cfs[#cfs + 1] = HOLD * e[2]
+                end
+                return kv.model, parts, cfs
+            end,
+        }
+
+        grpKnives:AddToggle("KP_" .. ID, {
+            Text = TOOL_NAME, Default = false,
+            Callback = function(on)
+                S.enabled = on
+                if on then task.spawn(makeTool) else removeTool() end
+                T.setCosmetic(on and TOOL_NAME or nil, S.theme)
+            end,
+        })
+        grpKnifeSettings:AddDropdown("KP_" .. ID .. "Theme", {
+            Text = TOOL_NAME .. " Theme", Values = THEME_NAMES, Default = 1,
+            Callback = function(name)
+                setTheme(name)
+                if S.enabled then T.setCosmetic(TOOL_NAME, name) end
+            end,
+        })
+
+        if type(Library.OnUnload) == "function" then
+            Library:OnUnload(function()
+                S.enabled = false
+                pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
+                removeTool()
+                if S.knife then pcall(function() S.knife.model:Destroy() end) end
+                if S.arms then pcall(function() S.arms.model:Destroy() end) end
+            end)
+        end
+    end
+
+    local function folderHandle(G, th, top, bottom, width, pivotY, backX)
+        local len = top - bottom
+        local cy = (top + bottom) / 2
+        G.box(v(width, len, 0.022), v(0, cy, 0.03), th.handle, th.handleMat)
+        G.box(v(width, len, 0.022), v(0, cy, -0.03), th.handle, th.handleMat)
+        G.box(v(width - 0.006, len - 0.01, 0.008), v(0, cy, 0.015), th.metal, METAL, 0.15)
+        G.box(v(width - 0.006, len - 0.01, 0.008), v(0, cy, -0.015), th.metal, METAL, 0.15)
+        G.box(v(0.016, len * 0.8, 0.022), v(backX, cy - len * 0.06, 0), th.metal, METAL, 0.1)
+        for _, z in ipairs({ 0.044, -0.044 }) do
+            if pivotY < top and pivotY > bottom then G.pinZ(0, pivotY, z, 0.03, th.pin) end
+            G.pinZ(0, bottom + 0.04, z, 0.022, th.pin)
+        end
+    end
+
+    local function fixedHandle(G, th, top, bottom, w, d, bands)
+        bands = bands or 0
+        local bh = 0.022
+        local seg = (top - bottom - bands * bh) / (bands + 1)
+        local y = top
+        for i = 0, bands do
+            G.box(v(w, seg, d), v(0, y - seg / 2, 0), th.handle, th.handleMat)
+            y -= seg
+            if i < bands then
+                G.box(v(w + 0.012, bh, d + 0.012), v(0, y - bh / 2, 0), th.metal, METAL, 0.12)
+                y -= bh
+            end
+        end
+    end
+
+    local function shiftZ(arr, n, z)
+        local o = {}
+        for i = 0, n do o[i] = arr[i] + v(0, 0, z) end
+        return o
+    end
+
+    local function buildFlip(G, th)
+        folderHandle(G, th, 0.13, -0.47, 0.11, 0.10, -0.044)
+        G.group = "blade"
+        G.blade({ v(0, 0.08, 0), v(0.004, 0.28, 0), v(0, 0.46, 0), v(-0.03, 0.60, 0) }, 20,
+            function(t) return 0.042 * (1 - t ^ 3) end,
+            function(t) return 0.05 * (1 - t) ^ 0.8 end, th, 0.02, 0.022)
+        G.cyl(0.006, 0.022, CFrame.new(-0.02, 0.17, 0.013) * CFrame.Angles(0, DEG90, 0), th.pin, METAL, 0.25)
+        G.cyl(0.006, 0.022, CFrame.new(-0.02, 0.17, -0.013) * CFrame.Angles(0, DEG90, 0), th.pin, METAL, 0.25)
+        G.box(v(0.05, 0.03, 0.02), v(0.0765, 0.085, 0), th.metal, METAL, 0.15)
+        G.group = nil
+    end
+
+    local function buildFalchion(G, th)
+        folderHandle(G, th, 0.12, -0.46, 0.115, 0.09, -0.046)
+        for i = 0, 2 do
+            G.box(v(0.02, 0.05, 0.066), v(0.0675, -0.07 - i * 0.1, 0), th.metal, METAL, 0.12)
+        end
+        G.group = "blade"
+        G.blade({ v(0, 0.08, 0), v(0.015, 0.30, 0), v(0.01, 0.48, 0), v(-0.05, 0.62, 0) }, 22,
+            function(t) return 0.036 * (1 - t ^ 2) end,
+            function(t) return 0.05 * (1 - t) ^ 0.7 end, th, 0.02, 0.024)
+        G.group = nil
+    end
+
+    local function buildStiletto(G, th)
+        folderHandle(G, th, 0.07, -0.51, 0.085, 0.10, -0.034)
+        G.box(v(0.095, 0.06, 0.07), v(0, 0.10, 0), th.pin, METAL, 0.25)
+        G.box(v(0.095, 0.05, 0.07), v(0, -0.535, 0), th.pin, METAL, 0.25)
+        G.pinZ(0, 0.10, 0.038, 0.03, th.metal)
+        G.pinZ(0, 0.10, -0.038, 0.03, th.metal)
+        G.box(v(0.022, 0.05, 0.012), v(-0.03, -0.12, 0.047), th.pin, METAL, 0.3)
+        G.group = "blade"
+        G.blade({ v(0, 0.13, 0), v(0, 0.32, 0), v(0, 0.50, 0), v(0, 0.69, 0) }, 18,
+            function(t) return 0.028 * (1 - t) ^ 0.6 end,
+            function(t) return 0.032 * (1 - t) ^ 0.8 end, th, 0.018, 0.016, true)
+        G.group = nil
+    end
+
+    local function buildNavaja(G, th)
+        local HP = { v(0, 0.065, 0), v(-0.02, -0.12, 0), v(-0.01, -0.36, 0), v(0.05, -0.52, 0) }
+        local wh = function(t) return 0.052 - 0.01 * t end
+        local _, L, R, _, TT = G.ribbon(HP, 14, 0, 1, wh, wh)
+        G.fill(L, R, TT, 14, 0.066, function() return th.handle end, th.handleMat, 0)
+        G.box(v(0.12, 0.07, 0.072), v(0, 0.10, 0), th.pin, METAL, 0.3)
+        G.pinZ(0, 0.10, 0.039, 0.03, th.metal)
+        G.pinZ(0, 0.10, -0.039, 0.03, th.metal)
+        G.ball(0.085, HP[4] + (HP[4] - HP[3]).Unit * 0.0425, th.pin, METAL, 0.3)
+        for _, t in ipairs({ 0.3, 0.6 }) do
+            local c = cubic(HP, t)
+            G.pinZ(c.X, c.Y, 0.036, 0.024, th.pin)
+            G.pinZ(c.X, c.Y, -0.036, 0.024, th.pin)
+        end
+        G.group = "blade"
+        G.blade({ v(0, 0.135, 0), v(0.005, 0.38, 0), v(0, 0.57, 0), v(-0.045, 0.72, 0) }, 22,
+            function(t) return 0.038 * (1 - math.max(0, t - 0.55) / 0.45) end,
+            function(t) return 0.05 * (1 - t) ^ 0.75 end, th, 0.02, 0.022)
+        G.group = nil
+    end
+
+    local function buildGut(G, th)
+        fixedHandle(G, th, 0.10, -0.32, 0.105, 0.075, 3)
+        G.box(v(0.12, 0.06, 0.085), v(0, -0.35, 0), th.metal, METAL, 0.15)
+        G.box(v(0.20, 0.04, 0.08), v(-0.01, 0.12, 0), th.metal, METAL, 0.15)
+        local P = { v(0.01, 0.14, 0), v(0.02, 0.38, 0), v(0, 0.58, 0), v(-0.07, 0.76, 0) }
+        local function spine(t)
+            if t > 0.42 and t < 0.66 then return 0.034 - 0.026 * math.sin(math.pi * (t - 0.42) / 0.24) end
+            return 0.034 * (1 - math.max(0, t - 0.8) / 0.2)
+        end
+        G.blade(P, 24, spine, function(t) return 0.072 * (1 - t) ^ 0.55 end, th, 0.022, 0.024)
+        local function spinePt(t, w)
+            local d = (cubic(P, t + 0.005) - cubic(P, t - 0.005)).Unit
+            return cubic(P, t) - v(d.Y, -d.X, 0) * w
+        end
+        G.tri(spinePt(0.665, 0.034), spinePt(0.70, 0.034), spinePt(0.60, 0.042), 0.022, gradientAt(th.blade, 0.66), th.mat, th.refl)
+    end
+
+    local function sawback(G, th, P, t0, count, step, off)
+        for i = 0, count - 1 do
+            local t = t0 + i * step
+            local c = cubic(P, t)
+            local d = (cubic(P, t + 0.01) - cubic(P, t - 0.01)).Unit
+            local r = v(d.Y, -d.X, 0)
+            local b = c - r * off
+            G.tri(b, b - r * 0.018 + d * 0.01, b + d * 0.03, 0.02, th.metal, METAL, 0.2)
+        end
+    end
+
+    local function buildHuntsman(G, th)
+        fixedHandle(G, th, 0.10, -0.36, 0.1, 0.07, 4)
+        G.box(v(0.11, 0.07, 0.08), v(0, -0.395, 0), th.metal, METAL, 0.2)
+        G.box(v(0.26, 0.045, 0.085), v(-0.01, 0.125, 0), th.metal, METAL, 0.2)
+        local P = { v(0, 0.15, 0), v(0.005, 0.45, 0), v(0, 0.74, 0), v(-0.035, 0.98, 0) }
+        G.blade(P, 26, function(t) return 0.04 * (1 - math.max(0, t - 0.62) / 0.38) end,
+            function(t) return 0.062 * (1 - t) ^ 0.45 end, th, 0.022, 0.026)
+        sawback(G, th, P, 0.1, 9, 0.04, 0.04)
+    end
+
+    local function buildBowie(G, th)
+        for i = 0, 7 do
+            local even = i % 2 == 0
+            G.box(v(0.1, 0.055, 0.072), v(0, 0.08 - i * 0.055, 0), even and th.handle or th.metal, even and th.handleMat or METAL, even and 0 or 0.1)
+        end
+        G.box(v(0.115, 0.06, 0.082), v(0, -0.3625, 0), th.pin, METAL, 0.3)
+        G.box(v(0.30, 0.04, 0.07), v(0, 0.1275, 0), th.pin, METAL, 0.3)
+        G.ball(0.05, v(0.175, 0.1275, 0), th.pin, METAL, 0.3)
+        G.ball(0.05, v(-0.175, 0.1275, 0), th.pin, METAL, 0.3)
+        G.blade({ v(0, 0.15, 0), v(0.01, 0.48, 0), v(0.005, 0.80, 0), v(-0.05, 1.08, 0) }, 28,
+            function(t) return 0.046 * (1 - math.max(0, t - 0.6) / 0.4) end,
+            function(t) return 0.07 * (1 - t) ^ 0.45 end, th, 0.024, 0.028)
+    end
+
+    local function buildTalon(G, th)
+        local HC = { v(0, 0.12, 0), v(-0.06, 0.37, 0), v(-0.02, 0.61, 0), v(0.06, 0.80, 0) }
+        local BC = { v(0.06, 0.80, 0), v(0.12, 1.06, 0), v(0.48, 1.26, 0), v(0.70, 0.96, 0) }
+        local function groove(t)
+            if t <= 0.12 or t >= 0.88 then return 0 end
+            return 0.02 * math.max(0, math.sin(t * math.pi * 3)) ^ 2
+        end
+        local _, tL, tR, _, tT = G.ribbon(HC, 16, 0, 1, function() return 0.07 end, function(t) return 0.07 - groove(t) end)
+        G.fill(tL, tR, tT, 16, 0.028, function() return th.metal end, METAL, 0.1)
+        local _, sL, sR, _, sT = G.ribbon(HC, 16, 0.03, 0.96, function() return 0.06 end, function(t) return 0.06 - groove(t) end)
+        for _, z in ipairs({ 0.0255, -0.0255 }) do
+            G.fill(shiftZ(sL, 16, z), shiftZ(sR, 16, z), sT, 16, 0.023, function() return th.handle end, th.handleMat, 0)
+        end
+        for _, t in ipairs({ 0.2, 0.5, 0.8 }) do
+            local c = cubic(HC, t)
+            G.pinZ(c.X, c.Y, 0.040, 0.028, th.pin)
+            G.pinZ(c.X, c.Y, -0.040, 0.028, th.pin)
+        end
+        G.blade(BC, 24, function(t) return 0.08 * (1 - t) ^ 0.7 end, function(t) return 0.095 * (1 - t) ^ 1.1 end, th, 0.022, 0.03)
+        G.ring(Z0, 0.095, 0.046, 30, th.metal, METAL, 0.18)
+    end
+
+    local function buildOTF(G, th)
+        G.box(v(0.10, 0.46, 0.06), v(0, -0.16, 0), th.handle, th.handleMat)
+        G.box(v(0.104, 0.03, 0.064), v(0, 0.085, 0), th.metal, METAL, 0.2)
+        G.box(v(0.104, 0.03, 0.064), v(0, -0.405, 0), th.metal, METAL, 0.2)
+        G.box(v(0.03, 0.16, 0.006), v(0, -0.08, 0.033), th.metal, METAL, 0.15)
+        G.box(v(0.05, 0.03, 0.05), v(0, -0.435, 0), th.pin, METAL, 0.3)
+        G.group = "knob"
+        G.box(v(0.028, 0.04, 0.012), v(0, -0.02, 0.042), th.pin, METAL, 0.3)
+        G.group = "blade"
+        local w = function(t) return 0.036 * (1 - t ^ 2.5) end
+        G.blade({ v(0, 0.10, 0), v(0, 0.26, 0), v(0, 0.42, 0), v(0, 0.58, 0) }, 16, w, w, th, 0.018, 0.016, true)
+        G.group = nil
+    end
+
+    local function buildKukri(G, th)
+        fixedHandle(G, th, 0.08, -0.34, 0.09, 0.07, 3)
+        G.box(v(0.13, 0.04, 0.08), v(0, 0.10, 0), th.pin, METAL, 0.3)
+        G.box(v(0.11, 0.05, 0.08), v(0, -0.365, 0), th.pin, METAL, 0.3)
+        G.blade({ v(0, 0.12, 0), v(0.02, 0.40, 0), v(0.14, 0.64, 0), v(0.30, 0.74, 0) }, 26,
+            function(t) return 0.032 * (1 - t ^ 3) end,
+            function(t) return (0.04 + 0.075 * math.sin(math.pi * t * 0.85)) * (1 - t ^ 4) end, th, 0.024, 0.026)
+    end
+
+    local function buildCleaver(G, th)
+        fixedHandle(G, th, 0.11, -0.30, 0.075, 0.06, 0)
+        for _, y in ipairs({ -0.2, -0.02 }) do
+            G.pinZ(0, y, 0.033, 0.026, th.pin)
+            G.pinZ(0, y, -0.033, 0.026, th.pin)
+        end
+        local SL = 10
+        for i = 0, SL - 1 do
+            local t = (i + 0.5) / SL
+            G.box(v(0.238, 0.44 / SL, 0.022), v(0.079, 0.11 + 0.44 * t, 0), gradientAt(th.blade, t), th.mat, th.refl)
+        end
+        G.box(v(0.022, 0.44, 0.022), v(0.209, 0.33, 0), th.edge, th.mat, 0.35)
+    end
+
+    local STD_DRAW = { name = "Draw", keys = {
+        K(0.00, v(0, -0.5, 0.12), v(-40, 0, 0), nil, nil, 300),
+        K(0.28, v(0, -0.1, 0.03), v(8, 0, -18), nil, nil, 40, "out"),
+        K(0.48, nil, v(0, 0, 6), nil, nil, -8, "out"),
+        K(0.70, nil, nil, nil, nil, 0, "back"),
+    } }
+
+    local HEAVY_DRAW = { name = "Draw", keys = {
+        K(0.00, v(0, -0.55, 0.14), v(-45, 0, 0)),
+        K(0.34, v(0, -0.08, 0.03), v(10, 0, -14), nil, nil, 0, "out"),
+        K(0.56, nil, v(0, 0, 5), nil, nil, 0, "out"),
+        K(0.80, nil, nil, nil, nil, 0, "back"),
+    } }
+
+    local FOLD_DRAW = { name = "Draw", keys = {
+        K(0.00, v(0, -0.5, 0.12), v(-40, 0, 0), nil, nil, 0, nil, 1),
+        K(0.26, v(0, -0.1, 0.03), v(8, 0, -18), nil, nil, 0, "out", 1),
+        K(0.36, v(0, -0.06, 0.03), v(2, 0, -30), nil, nil, 0, "out", 0),
+        K(0.54, nil, v(0, 0, 6), nil, nil, 0, "out", 0),
+        K(0.76, nil, nil, nil, nil, 0, "back", 0),
+    } }
+
+    local SLOW_LOCK_DRAW = { name = "Draw", keys = {
+        K(0.00, v(0, -0.5, 0.12), v(-40, 0, 0), nil, nil, 0, nil, 1),
+        K(0.26, v(0, -0.1, 0.03), v(8, 0, -18), nil, nil, 0, "out", 1),
+        K(0.40, v(0, -0.06, 0.03), v(2, 0, -28), nil, nil, 0, "out", 0.3),
+        K(0.52, v(0, -0.06, 0.03), v(4, 0, -22), nil, nil, 0, "inout", 0.22),
+        K(0.58, nil, v(0, 0, 6), nil, nil, 0, "out", 0),
+        K(0.82, nil, nil, nil, nil, 0, "back", 0),
+    } }
+
+    local SWING_DRAW = { name = "Draw", keys = {
+        K(0.00, v(0, -0.5, 0.12), v(-40, 0, 0), nil, nil, 0, nil, 1),
+        K(0.28, v(0, -0.1, 0.03), v(8, 0, 20), nil, nil, 0, "out", 1),
+        K(0.62, v(0, -0.04, 0.02), v(6, 0, -8), nil, nil, 0, "back", 0),
+        K(0.86, nil, nil, nil, nil, 0, "back", 0),
+    } }
+
+    local LAZY_CLOSE = { name = "Lazy Close", keys = {
+        K(0.00),
+        K(0.35, v(-0.25, 0.22, 0.06), v(8, -40, 12), nil, nil, 0, "inout", 0),
+        K(1.05, v(-0.26, 0.23, 0.06), v(10, -44, 14), nil, nil, 0, "inout", 1),
+        K(1.40, v(-0.26, 0.23, 0.06), v(10, -44, 14), nil, nil, 0, "inout", 1),
+        K(1.50, v(-0.22, 0.24, 0.05), v(16, -40, -20), nil, nil, 0, "out", 0),
+        K(1.80, v(-0.06, 0.05, 0.02), v(4, -8, 0), nil, nil, 0, "inout", 0),
+        K(2.10, nil, nil, nil, nil, 0, "back", 0),
+    } }
+
+    local SIDE_SWING = { name = "Side Swing Open", keys = {
+        K(0.00),
+        K(0.22, v(-0.05, 0.04, 0.02), v(4, -8, 10), nil, nil, 0, "out", 1),
+        K(0.40, v(-0.05, 0.04, 0.02), v(4, -8, 24), nil, nil, 0, "inout", 1),
+        K(0.78, v(-0.05, 0.06, 0.02), v(10, -8, -6), nil, nil, 0, "back", 0),
+        K(1.10, nil, nil, nil, nil, 0, "back", 0),
+    } }
+
+    local KAR_RING = { name = "Ring Spin", keys = {
+        K(0.00),
+        K(0.14, v(0, -0.06, 0.03), v(-14, 0, 0), nil, nil, 28, "inout"),
+        K(0.52, v(0, 0.05, 0), v(10, 0, -6), nil, nil, -380, "linear"),
+        K(0.90, v(0, 0.02, 0), v(4, 0, 4), nil, nil, -720, "out"),
+        K(1.20, nil, nil, nil, nil, -720, "back"),
+    } }
+    local KAR_REVERSE = { name = "Reverse Spin", keys = {
+        K(0.00),
+        K(0.14, v(0, 0.06, -0.02), v(12, 0, 8), nil, nil, -30, "inout"),
+        K(0.55, v(-0.04, -0.03, 0.02), v(-12, 0, -10), nil, nil, 360, "linear"),
+        K(0.85, v(0, 0, 0), v(-4, 0, 0), nil, nil, 720, "out"),
+        K(1.15, nil, nil, nil, nil, 720, "back"),
+    } }
+    local KAR_SHOWCASE = { name = "Showcase", keys = {
+        K(0.00),
+        K(0.40, v(-0.32, 0.3, 0.08), v(12, -58, 18), nil, nil, 0, "inout"),
+        K(1.05, v(-0.34, 0.32, 0.1), v(14, -64, 22), nil, nil, 0, "inout"),
+        K(1.45, v(-0.28, 0.34, 0.06), v(-6, -18, 182), nil, nil, 0, "inout"),
+        K(2.00, v(-0.27, 0.36, 0.05), v(-9, -16, 188), nil, nil, 0, "inout"),
+        K(2.35, v(-0.1, 0.12, 0.03), v(0, 0, 40), nil, nil, -200, "inout"),
+        K(2.60, v(0, 0.02, 0), v(4, 0, 0), nil, nil, -360, "out"),
+        K(2.90, nil, nil, nil, nil, -360, "back"),
+    } }
+    local KAR_PIKAL = { name = "Pikal Flip", keys = {
+        K(0.00),
+        K(0.12, v(0, -0.05, 0.02), v(-10, 0, 0), nil, nil, -20, "inout"),
+        K(0.36, v(-0.05, 0.12, 0), v(14, -10, 0), nil, nil, 180, "out"),
+        K(0.95, v(-0.12, 0.18, 0.03), v(18, -28, 10), nil, nil, 180, "inout"),
+        K(1.10, v(-0.08, 0.1, 0.02), v(6, -14, 0), nil, nil, 170, "inout"),
+        K(1.55, v(0, 0.03, 0), v(4, 0, 0), nil, nil, -360, "out"),
+        K(1.85, nil, nil, nil, nil, -360, "back"),
+    } }
+    local KAR_PENDULUM = { name = "Pendulum", keys = {
+        K(0.00),
+        K(0.22, v(-0.05, 0.08, 0.02), v(6, -10, 0), nil, nil, 70, "out"),
+        K(0.46, v(-0.05, 0.08, 0.02), v(6, -10, 0), nil, nil, -55, "inout"),
+        K(0.68, v(-0.05, 0.08, 0.02), v(6, -10, 0), nil, nil, 42, "inout"),
+        K(0.88, v(-0.05, 0.08, 0.02), v(6, -10, 0), nil, nil, -28, "inout"),
+        K(1.02, v(-0.05, 0.06, 0.02), v(2, -10, 0), nil, nil, 20, "inout"),
+        K(1.40, v(0, 0.03, 0), v(4, 0, 0), nil, nil, -360, "inout"),
+        K(1.70, nil, nil, nil, nil, -360, "back"),
+    } }
+    local SPINE_GLINT = { name = "Spine Glint", keys = {
+        K(0.00),
+        K(0.40, v(-0.2, 0.2, 0.06), v(-62, -24, 8), nil, nil, 0, "inout"),
+        K(1.00, v(-0.22, 0.22, 0.07), v(-68, -28, 10), nil, nil, 0, "inout"),
+        K(1.35, v(-0.18, 0.24, 0.05), v(40, -30, -10), nil, nil, 0, "inout"),
+        K(1.85, v(-0.17, 0.25, 0.05), v(44, -32, -12), nil, nil, 0, "inout"),
+        K(2.20, v(0, 0.03, 0), v(4, 0, 0), nil, nil, 0, "inout"),
+        K(2.50, nil, nil, nil, nil, 0, "back"),
+    } }
+
+    local HEAVY_TOSS = retime(toss("Heavy Toss", 0.95, -360, 0, 0), 1.15)
+
+    local REVERSE_GRIP = { name = "Reverse-Grip Flip", keys = {
+        K(0.00),
+        K(0.18, v(0, -0.1, 0.04), v(-16, 0, 0), nil, nil, 0, "inout"),
+        K(0.28, v(0, 0.18, 0), v(18, 0, 0), v(0, 0.2, 0), v(-60, 0, 0), 0, "out"),
+        K(0.52, v(0, 0.1, 0.02), v(8, 0, 0), v(0, 0.55, -0.05), v(-150, 0, 0), 0, "out"),
+        K(0.74, v(0, 0.05, 0.02), v(4, 0, 0), v(0, 0.04, 0), v(-180, 0, 0), 0, "in"),
+        K(0.82, v(0, -0.12, 0.03), v(-10, 0, 0), nil, v(-180, 0, 0), 0, "out"),
+        K(1.25, v(-0.15, 0.05, 0.05), v(-30, -15, 10), nil, v(-180, 0, 0), 0, "inout"),
+        K(1.65, v(-0.16, 0.06, 0.05), v(-34, -18, 12), nil, v(-180, 0, 0), 0, "inout"),
+        K(1.80, v(0, 0.15, 0), v(16, 0, 0), v(0, 0.2, 0), v(-240, 0, 0), 0, "out"),
+        K(2.02, v(0, 0.1, 0.02), v(8, 0, 0), v(0, 0.55, -0.05), v(-320, 0, 0), 0, "out"),
+        K(2.24, v(0, 0.05, 0.02), v(4, 0, 0), v(0, 0.04, 0), v(-355, 0, 0), 0, "in"),
+        K(2.32, v(0, -0.12, 0.03), v(-10, 0, 0), nil, v(-360, 0, 0), 0, "out"),
+        K(2.65, nil, nil, nil, v(-360, 0, 0), 0, "back"),
+    } }
+
+    local TIP_BALANCE = { name = "Tip Balance", keys = {
+        K(0.00),
+        K(0.18, v(0, -0.1, 0.04), v(-14, 0, 0), nil, nil, 0, "inout"),
+        K(0.30, v(0, 0.15, 0), v(14, 0, 0), v(0, 0.3, 0), v(-90, 0, 0), 0, "out"),
+        K(0.55, v(-0.05, 0.05, 0.02), v(30, 0, 0), v(0, 0.9, -0.1), v(-180, 0, 0), 0, "out"),
+        K(0.72, v(-0.05, 0.06, 0.02), v(32, 0, 0), v(0, 0.82, -0.1), v(-180, 0, 4), 0, "inout"),
+        K(0.95, v(-0.04, 0.06, 0.02), v(31, 0, 0), v(0, 0.82, -0.1), v(-180, 0, -5), 0, "inout"),
+        K(1.20, v(-0.05, 0.06, 0.02), v(32, 0, 0), v(0, 0.82, -0.1), v(-180, 0, 3), 0, "inout"),
+        K(1.45, v(-0.05, 0.06, 0.02), v(32, 0, 0), v(0, 0.82, -0.1), v(-180, 0, -2), 0, "inout"),
+        K(1.62, v(0, 0.12, 0.03), v(10, 0, 0), v(0, 0.3, 0), v(-300, 0, 0), 0, "in"),
+        K(1.75, v(0, -0.14, 0.04), v(-16, 0, 0), nil, v(-360, 0, 0), 0, "out"),
+        K(2.10, nil, nil, nil, v(-360, 0, 0), 0, "back"),
+    } }
+
+    local HEAVY_SET = { HEAVY_TOSS, REVERSE_GRIP, TIP_BALANCE, showcase("Inspect"), SPINE_GLINT }
+
+    local CHOP_STOP = { name = "Chop Stop", keys = {
+        K(0.00),
+        K(0.25, v(0.05, 0.25, 0.1), v(35, 0, -10), nil, nil, 0, "inout"),
+        K(0.38, v(0, -0.25, -0.1), v(-35, 0, 6), nil, nil, 0, "in"),
+        K(0.42, v(0, -0.22, -0.1), v(-31, 0, 6), nil, nil, 0, "out"),
+        K(0.48, v(0, -0.24, -0.1), v(-34, 0, 5), nil, nil, 0, "out"),
+        K(0.90, v(0, -0.23, -0.1), v(-33, 0, 5), nil, nil, 0, "inout"),
+        K(1.30, nil, nil, nil, nil, 0, "inout"),
+        K(1.55, nil, nil, nil, nil, 0, "back"),
+    } }
+    local CHOP_SET = { toss("Flat Flip", 0.7, 0, 360, 0), CHOP_STOP, HEAVY_TOSS, showcase("Inspect") }
+
+    setupOne({
+        name = "Flip Knife", build = buildFlip,
+        groups = { blade = hinge(v(0, 0.10, 0), -180) }, tipGroup = "blade",
+        tip = v(-0.03, 0.60, 0), tipBack = v(-0.012, 0.47, 0),
+        draw = FOLD_DRAW,
+        tricks = {
+            { name = "Flick Open", keys = {
+                K(0.00),
+                K(0.30, v(-0.06, 0.05, 0.02), v(6, -12, 0), nil, nil, 0, "inout", 1),
+                K(0.55, v(-0.06, 0.06, 0.02), v(8, -14, 4), nil, nil, 0, "inout", 1),
+                K(0.63, v(-0.04, 0.1, 0.02), v(16, -10, -34), nil, nil, 0, "out", 0),
+                K(0.85, v(-0.04, 0.06, 0.02), v(6, -10, 6), nil, nil, 0, "out", 0),
+                K(1.15, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            { name = "Thumb Stud Spin", keys = {
+                K(0.00),
+                K(0.28, v(-0.08, 0.08, 0.02), v(8, -14, 0), nil, nil, 0, "inout", 1),
+                K(0.42, v(-0.08, 0.08, 0.02), v(8, -14, 0), nil, nil, 20, "inout", 1),
+                K(0.80, v(-0.06, 0.06, 0.01), v(6, -10, 0), nil, nil, -360, "out", 0),
+                K(1.10, nil, nil, nil, nil, -360, "back", 0),
+            } },
+            { name = "Index Roll", keys = {
+                K(0.00),
+                K(0.30, v(-0.15, 0.16, 0.04), v(10, -20, 0), nil, nil, 0, "inout"),
+                K(0.75, v(-0.16, 0.18, 0.04), v(10, -20, 0), nil, v(0, 180, 0), 0, "inout"),
+                K(1.20, v(-0.15, 0.16, 0.04), v(10, -20, 0), nil, v(0, 360, 0), 0, "inout"),
+                K(1.50, nil, nil, nil, v(0, 360, 0), 0, "back"),
+            } },
+            { name = "Snap Close", keys = {
+                K(0.00),
+                K(0.25, v(-0.2, 0.18, 0.05), v(8, -30, 10), nil, nil, 0, "inout", 0),
+                K(0.33, v(-0.2, 0.16, 0.05), v(4, -30, 18), nil, nil, 0, "out", 1),
+                K(0.85, v(-0.22, 0.2, 0.05), v(10, -34, 10), nil, nil, 0, "inout", 1),
+                K(0.93, v(-0.2, 0.2, 0.05), v(16, -30, -20), nil, nil, 0, "out", 0),
+                K(1.15, v(-0.1, 0.08, 0.02), v(4, -10, 0), nil, nil, 0, "inout", 0),
+                K(1.45, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            showcase("Inspect"),
+            twirl("Twirl", 2),
+            toss("Toss Catch", 1.2, -720, 0, 0),
+        },
+    })
+
+    setupOne({
+        name = "Gut Knife", build = buildGut,
+        tip = v(-0.07, 0.76, 0), tipBack = v(-0.03, 0.62, 0),
+        draw = STD_DRAW,
+        tricks = {
+            twirl("Hook Twirl", 2),
+            { name = "Spine Roll", keys = {
+                K(0.00),
+                K(0.40, v(-0.2, 0.2, 0.06), v(-62, -24, 8), nil, nil, 0, "inout"),
+                K(1.00, v(-0.22, 0.22, 0.07), v(-66, -26, 10), nil, v(0, 180, 0), 0, "inout"),
+                K(1.60, v(-0.2, 0.2, 0.06), v(-62, -24, 8), nil, v(0, 360, 0), 0, "inout"),
+                K(1.95, v(0, 0.03, 0), v(4, 0, 0), nil, v(0, 360, 0), 0, "inout"),
+                K(2.25, nil, nil, nil, v(0, 360, 0), 0, "back"),
+            } },
+            { name = "Blade Rake", keys = {
+                K(0.00),
+                K(0.22, v(0.1, 0.12, 0.15), v(25, 20, -15), nil, nil, 0, "inout"),
+                K(0.40, v(-0.25, -0.1, -0.25), v(-20, -20, 20), nil, nil, 0, "out"),
+                K(0.62, v(-0.28, -0.12, -0.22), v(-24, -22, 22), nil, nil, 0, "inout"),
+                K(0.82, v(0.05, 0.08, 0.1), v(18, 10, -10), nil, nil, 0, "inout"),
+                K(0.98, v(-0.2, -0.08, -0.2), v(-18, -18, 18), nil, nil, 0, "out"),
+                K(1.35, nil, nil, nil, nil, 0, "inout"),
+                K(1.60, nil, nil, nil, nil, 0, "back"),
+            } },
+            showcase("Inspect"),
+            toss("Toss Catch", 1.25, -720, 0, 0),
+        },
+    })
+
+    setupOne({
+        name = "Huntsman Knife", build = buildHuntsman,
+        tip = v(-0.035, 0.98, 0), tipBack = v(-0.01, 0.82, 0),
+        draw = HEAVY_DRAW, tricks = HEAVY_SET,
+    })
+
+    setupOne({
+        name = "Bowie Knife", build = buildBowie,
+        tip = v(-0.05, 1.08, 0), tipBack = v(-0.015, 0.9, 0),
+        draw = HEAVY_DRAW, tricks = HEAVY_SET,
+    })
+
+    setupOne({
+        name = "Falchion Knife", build = buildFalchion,
+        groups = { blade = hinge(v(0, 0.09, 0), -180) }, tipGroup = "blade",
+        tip = v(-0.05, 0.62, 0), tipBack = v(-0.012, 0.49, 0),
+        draw = SLOW_LOCK_DRAW,
+        tricks = {
+            { name = "Flip Open", keys = {
+                K(0.00),
+                K(0.28, v(-0.06, 0.06, 0.02), v(6, -12, 0), nil, nil, 0, "inout", 1),
+                K(0.50, v(-0.04, 0.14, 0.02), v(18, -10, -20), nil, nil, 90, "out", 0.35),
+                K(0.72, v(-0.04, 0.12, 0.02), v(12, -10, -10), nil, nil, 0, "inout", 0.25),
+                K(0.80, v(-0.04, 0.1, 0.02), v(8, -10, 4), nil, nil, 0, "out", 0),
+                K(1.10, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            twirl("Palm Spin", 2),
+            toss("Cartwheel Toss", 1.4, -720, 0, 360),
+            LAZY_CLOSE,
+            showcase("Inspect"),
+        },
+    })
+
+    setupOne({
+        name = "Stiletto Knife", build = buildStiletto,
+        groups = { blade = hinge(v(0, 0.10, 0), -180) }, tipGroup = "blade",
+        tip = v(0, 0.69, 0), tipBack = v(0, 0.55, 0),
+        draw = SWING_DRAW,
+        tricks = { SIDE_SWING, LAZY_CLOSE, showcase("Inspect"), twirl("Twirl", 1), toss("Toss Catch", 1.1, -720, 0, 0) },
+    })
+
+    setupOne({
+        name = "Navaja Knife", build = buildNavaja,
+        groups = { blade = hinge(v(0, 0.10, 0), -180) }, tipGroup = "blade",
+        tip = v(-0.045, 0.72, 0), tipBack = v(-0.012, 0.57, 0),
+        draw = SWING_DRAW,
+        tricks = {
+            { name = "Ratchet Click Open", keys = {
+                K(0.00),
+                K(0.25, v(-0.2, 0.18, 0.05), v(8, -30, 10), nil, nil, 0, "inout", 1),
+                K(0.35, v(-0.2, 0.18, 0.05), v(8, -30, 12), nil, nil, 0, "out", 0.75),
+                K(0.55, v(-0.2, 0.18, 0.05), v(8, -30, 10), nil, nil, 0, "linear", 0.75),
+                K(0.63, v(-0.2, 0.18, 0.05), v(8, -30, 12), nil, nil, 0, "out", 0.5),
+                K(0.83, v(-0.2, 0.18, 0.05), v(8, -30, 10), nil, nil, 0, "linear", 0.5),
+                K(0.91, v(-0.2, 0.18, 0.05), v(8, -30, 12), nil, nil, 0, "out", 0.25),
+                K(1.11, v(-0.2, 0.18, 0.05), v(8, -30, 10), nil, nil, 0, "linear", 0.25),
+                K(1.19, v(-0.2, 0.18, 0.05), v(8, -30, 14), nil, nil, 0, "out", 0),
+                K(1.50, v(-0.06, 0.05, 0.02), v(4, -8, 0), nil, nil, 0, "inout", 0),
+                K(1.80, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            SIDE_SWING,
+            LAZY_CLOSE,
+            showcase("Inspect"),
+            twirl("Twirl", 1),
+        },
+    })
+
+    setupOne({
+        name = "Talon Knife", conv = "ring", build = buildTalon,
+        tip = v(0.70, 0.96, 0), tipBack = v(0.49, 1.10, 0),
+        draw = STD_DRAW,
+        tricks = {
+            retime(KAR_RING, 1.15),
+            retime(KAR_PIKAL, 1.15),
+            retime(KAR_REVERSE, 1.15),
+            retime(KAR_SHOWCASE, 1.1),
+            retime(KAR_PENDULUM, 1.15),
+        },
+    })
+
+    setupOne({
+        name = "OTF Knife", build = buildOTF,
+        groups = { blade = slide(0.48), knob = function(c) return CFrame.new(0, -0.1 * c, 0) end }, tipGroup = "blade",
+        tip = v(0, 0.58, 0), tipBack = v(0, 0.44, 0),
+        draw = { name = "Draw", keys = {
+            K(0.00, v(0, -0.5, 0.12), v(-40, 0, 0), nil, nil, 0, nil, 1),
+            K(0.28, v(0, -0.1, 0.03), v(8, 0, -18), nil, nil, 0, "out", 1),
+            K(0.34, v(0, -0.08, 0.05), v(4, 0, -18), nil, nil, 0, "out", 0),
+            K(0.44, v(0, -0.1, 0.03), v(8, 0, -16), nil, nil, 0, "out", 0),
+            K(0.70, nil, nil, nil, nil, 0, "back", 0),
+        } },
+        tricks = {
+            { name = "Fire", keys = {
+                K(0.00),
+                K(0.10, v(0, -0.02, 0.01), v(-4, 0, 0), nil, nil, 0, "out", 1),
+                K(0.45, v(-0.1, 0.1, 0.03), v(8, -16, 0), nil, nil, 0, "inout", 1),
+                K(0.50, v(-0.1, 0.09, 0.05), v(4, -16, 0), nil, nil, 0, "out", 0),
+                K(0.62, v(-0.1, 0.1, 0.03), v(9, -16, 0), nil, nil, 0, "out", 0),
+                K(0.95, nil, nil, nil, nil, 0, "inout", 0),
+                K(1.15, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            { name = "Retract", keys = {
+                K(0.00),
+                K(0.35, v(-0.22, 0.2, 0.05), v(8, -36, 10), nil, nil, 0, "inout", 0),
+                K(0.45, v(-0.22, 0.2, 0.05), v(8, -36, 10), nil, nil, 0, "out", 1),
+                K(1.05, v(-0.24, 0.22, 0.05), v(10, -40, 12), nil, nil, 0, "inout", 1),
+                K(1.11, v(-0.24, 0.21, 0.08), v(6, -40, 12), nil, nil, 0, "out", 0),
+                K(1.30, v(-0.22, 0.2, 0.05), v(10, -38, 10), nil, nil, 0, "out", 0),
+                K(1.70, nil, nil, nil, nil, 0, "inout", 0),
+                K(1.95, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            { name = "Double Fire", keys = {
+                K(0.00),
+                K(0.08, v(-0.08, 0.06, 0.02), v(4, -12, 0), nil, nil, 0, "out", 1),
+                K(0.22, v(-0.08, 0.08, 0.02), v(6, -12, 0), nil, nil, 0, "inout", 1),
+                K(0.27, v(-0.08, 0.07, 0.05), v(2, -12, 0), nil, nil, 0, "out", 0),
+                K(0.36, v(-0.08, 0.08, 0.02), v(6, -12, 0), nil, nil, 0, "out", 0),
+                K(0.44, v(-0.08, 0.08, 0.02), v(6, -12, 0), nil, nil, 0, "out", 1),
+                K(0.58, v(-0.08, 0.08, 0.02), v(6, -12, 0), nil, nil, 0, "inout", 1),
+                K(0.63, v(-0.08, 0.07, 0.05), v(2, -12, 0), nil, nil, 0, "out", 0),
+                K(0.75, v(-0.08, 0.08, 0.02), v(6, -12, 0), nil, nil, 0, "out", 0),
+                K(1.05, nil, nil, nil, nil, 0, "back", 0),
+            } },
+            { name = "Fire Toss Catch", keys = {
+                K(0.00),
+                K(0.10, nil, v(-4, 0, 0), nil, nil, 0, "out", 1),
+                K(0.24, v(0, -0.12, 0.04), v(-18, 0, 0), nil, nil, 0, "inout", 1),
+                K(0.34, v(0, 0.22, 0), v(22, 0, 0), v(0, 0.28, 0), v(-40, 0, 0), 0, "out", 1),
+                K(0.62, v(0, 0.12, 0.03), v(8, 0, 0), v(0, 1.15, -0.1), v(-320, 0, 0), 0, "out", 1),
+                K(0.66, v(0, 0.12, 0.03), v(8, 0, 0), v(0, 1.18, -0.1), v(-350, 0, 0), 0, "out", 0),
+                K(0.98, v(0, 0.1, 0.04), v(10, 0, 0), v(0, 0.04, 0), v(-710, 0, 0), 0, "in", 0),
+                K(1.08, v(0, -0.15, 0.04), v(-16, 0, 0), nil, v(-720, 0, 0), 0, "out", 0),
+                K(1.42, nil, nil, nil, v(-720, 0, 0), 0, "back", 0),
+            } },
+            showcase("Inspect"),
+        },
+    })
+
+    setupOne({
+        name = "Kukri", build = buildKukri,
+        tip = v(0.30, 0.74, 0), tipBack = v(0.18, 0.67, 0),
+        draw = HEAVY_DRAW, tricks = CHOP_SET, trailSpeed = 420,
+    })
+
+    setupOne({
+        name = "Cleaver", build = buildCleaver,
+        tip = v(0.22, 0.55, 0), tipBack = v(0.22, 0.42, 0),
+        draw = HEAVY_DRAW, tricks = CHOP_SET, trailSpeed = 420,
+    })
+end
+T.setupKnifePack()
 
 T.setupKusarigama = function()
     local THEME = "Original"
@@ -9307,7 +10605,7 @@ T.setupKusarigama = function()
             return W.model, parts, cfs
         end,
     }
-    T.grpFun:AddToggle("Kusarigama", {
+    T.grpKnives:AddToggle("Kusarigama", {
         Text = "Kusarigama", Default = false,
         Callback = function(on)
             ENABLED = on
@@ -9315,7 +10613,7 @@ T.setupKusarigama = function()
             T.setCosmetic(on and "Kusarigama" or nil, curKName)
         end,
     })
-    T.grpFunSettings:AddDropdown("KusarigamaTheme", {
+    T.grpKnifeSettings:AddDropdown("KusarigamaTheme", {
         Text = "Kusarigama Theme", Values = { "Original", "Lacquer", "Bone", "Gold", "Fade", "Doppler", "Jade", "Stealth" }, Default = 1,
         Callback = function(name)
             if not THEMES[name] then return end
@@ -9328,7 +10626,7 @@ T.setupKusarigama = function()
             if ENABLED then T.setCosmetic("Kusarigama", name) end
         end,
     })
-    T.grpFunSettings:AddToggle("KusarigamaGlow", {
+    T.grpKnifeSettings:AddToggle("KusarigamaGlow", {
         Text = "Kusarigama Outline", Default = true,
         Callback = function(on)
             SHOW_OUTLINE = on
@@ -9336,7 +10634,7 @@ T.setupKusarigama = function()
             if hl then hl.Enabled = on end
         end,
     })
-    T.grpFunSettings:AddToggle("KusarigamaTrail", {
+    T.grpKnifeSettings:AddToggle("KusarigamaTrail", {
         Text = "Kusarigama Weight Trail", Default = true,
         Callback = function(on)
             SHOW_TRAIL = on
